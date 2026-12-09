@@ -1,0 +1,38 @@
+---
+description: After finishing each user-requested change in HR assist / HR-Sazón, create a git commit without waiting for a separate commit ask.
+alwaysApply: true
+---
+
+# Auto-commit after completed work
+
+When you finish a user-requested change, feature, or fix in this project, **always create a git commit** before ending the turn. Do not wait for the user to ask to commit.
+
+## When
+
+- After the requested work is done and verified (or as complete as possible).
+- If there is nothing to commit (clean tree / no relevant changes), skip silently.
+
+## How (git safety)
+
+1. Run in parallel: `git status`, `git diff` (staged + unstaged), `git log -5 --oneline`.
+2. Stage only relevant files for this change. Never stage secrets (`.env`, credentials, keys, tokens).
+3. Commit with a HEREDOC message focused on why:
+
+```bash
+git commit -m "$(cat <<'EOF'
+Concise why-focused message here.
+
+EOF
+)"
+```
+
+4. Verify with `git status` after the commit.
+
+## Never
+
+- Update git config
+- Force push (`--force` / `--force-with-lease`)
+- Skip hooks (`--no-verify`, `--no-gpg-sign`)
+- Amend unless the user explicitly asks and amend rules are met
+- Push unless the user explicitly asks
+- Commit unrelated leftover files from other work
