@@ -1,0 +1,11 @@
+{
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "HR-challenge",
+        "supportEmail": "enry1375@gmail.com"
+      }
+    },
+    "authorizedDomains": ["localhost", "hr.raggen.ai"]
+  }
+}

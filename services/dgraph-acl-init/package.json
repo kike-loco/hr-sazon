@@ -1,0 +1,9 @@
+{
+  "name": "@sazon/dgraph-acl-init",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "node init.mjs"
+  }
+}

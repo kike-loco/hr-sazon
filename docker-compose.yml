@@ -1,0 +1,196 @@
+networks:
+  hr:
+    driver: bridge
+
+x-dgraph-acl-env: &dgraph-acl-env
+  DGRAPH_URL: http://dgraph:8080
+  DGRAPH_GROOT_PASSWORD: ${DGRAPH_GROOT_PASSWORD:-password}
+  DGRAPH_WEB_PASSWORD: ${DGRAPH_WEB_PASSWORD:-hr-web-local}
+  DGRAPH_MASTRA_PASSWORD: ${DGRAPH_MASTRA_PASSWORD:-hr-mastra-local}
+  DGRAPH_WA_PASSWORD: ${DGRAPH_WA_PASSWORD:-hr-wa-local}
+
+services:
+  auth:
+    build:
+      context: ./services/auth-emulator
+    ports:
+      - "127.0.0.1:9099:9099"
+    networks: [hr]
+    mem_limit: 256m
+    memswap_limit: 256m
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:9099/').then((r)=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # Coordinator required by Dgraph Alpha; not a product service.
+  dgraph-zero:
+    image: dgraph/dgraph:v24.1.0
+    command: dgraph zero --my=dgraph-zero:5080 --bindall
+    volumes:
+      - dgraph_zero:/dgraph
+    networks: [hr]
+    mem_limit: 256m
+
+  dgraph:
+    image: dgraph/dgraph:v24.1.0
+    # v24 superflags: --acl / --security (ACL is Enterprise; see docs/acl.md)
+    command:
+      - dgraph
+      - alpha
+      - --my=dgraph:7080
+      - --zero=dgraph-zero:5080
+      - --bindall
+      - --security
+      - whitelist=0.0.0.0/0
+      - --acl
+      - secret-file=/dgraph/acl_secret
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9080:9080"
+    volumes:
+      - dgraph_alpha:/dgraph
+      - ./deploy/dgraph/acl_secret:/dgraph/acl_secret:ro
+    depends_on:
+      - dgraph-zero
+    networks: [hr]
+    mem_limit: 768m
+
+  # One-shot: schema + ACL groups/users (hr-web, hr-mastra, hr-wa).
+  dgraph-acl-init:
+    build:
+      context: ./services/dgraph-acl-init
+    environment:
+      <<: *dgraph-acl-env
+    depends_on:
+      - dgraph
+    networks: [hr]
+    restart: "on-failure"
+    mem_limit: 128m
+
+  mastra:
+    build:
+      context: .
+      dockerfile: services/agent/Dockerfile
+    environment:
+      PORT: "4111"
+      DGRAPH_URL: http://dgraph:8080
+      DGRAPH_USER: hr-mastra
+      DGRAPH_PASSWORD: ${DGRAPH_MASTRA_PASSWORD:-hr-mastra-local}
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-hr-challenge-hr}
+      FIREBASE_AUTH_EMULATOR_HOST: auth:9099
+    ports:
+      - "127.0.0.1:4111:4111"
+    depends_on:
+      dgraph-acl-init:
+        condition: service_completed_successfully
+      auth:
+        condition: service_started
+    networks: [hr]
+    mem_limit: 192m
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4111/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 10s
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_FIREBASE_API_KEY: ${NEXT_PUBLIC_FIREBASE_API_KEY:-}
+        NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:-}
+        NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-hr-challenge-hr}
+        NEXT_PUBLIC_FIREBASE_APP_ID: ${NEXT_PUBLIC_FIREBASE_APP_ID:-}
+        # Browser talks to the published host port, not the Docker DNS name.
+        NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: ${NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST:-127.0.0.1:9099}
+    ports:
+      - "127.0.0.1:3010:3010"
+    environment:
+      DGRAPH_URL: http://dgraph:8080
+      DGRAPH_USER: hr-web
+      DGRAPH_PASSWORD: ${DGRAPH_WEB_PASSWORD:-hr-web-local}
+      AGENT_URL: http://mastra:4111
+      MASTRA_URL: http://mastra:4111
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://127.0.0.1:3010}
+      SESSION_SECRET: ${SESSION_SECRET:-sazon-session}
+      WHATSAPP_BRIDGE_TOKEN: ${WHATSAPP_BRIDGE_TOKEN:-local-wa-bridge}
+      WHATSAPP_BRIDGE_URL: http://wa:8080
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-hr-challenge-hr}
+      # Server-side verification reaches Auth via Docker DNS.
+      FIREBASE_AUTH_EMULATOR_HOST: auth:9099
+      NEXT_PUBLIC_FIREBASE_API_KEY: ${NEXT_PUBLIC_FIREBASE_API_KEY:-}
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:-}
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-hr-challenge-hr}
+      NEXT_PUBLIC_FIREBASE_APP_ID: ${NEXT_PUBLIC_FIREBASE_APP_ID:-}
+      NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: ${NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST:-127.0.0.1:9099}
+    depends_on:
+      dgraph-acl-init:
+        condition: service_completed_successfully
+      mastra:
+        condition: service_started
+      auth:
+        condition: service_started
+      wa:
+        condition: service_started
+    networks: [hr]
+    mem_limit: 320m
+
+  # Live WhatsApp Web session (Baileys). Reuses shared Auth + bridge token with web.
+  wa:
+    build:
+      context: ./services/wa-bridge
+    ports:
+      - "127.0.0.1:8088:8080"
+    environment:
+      WA_AUTH_DIR: /data/wa-auth
+      PORT: "8080"
+      WEB_INBOUND_URL: http://web:3010/api/wa/inbound
+      WHATSAPP_BRIDGE_TOKEN: ${WHATSAPP_BRIDGE_TOKEN:-local-wa-bridge}
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-hr-challenge-hr}
+      FIREBASE_AUTH_EMULATOR_HOST: auth:9099
+      DGRAPH_URL: http://dgraph:8080
+      DGRAPH_USER: hr-wa
+      DGRAPH_PASSWORD: ${DGRAPH_WA_PASSWORD:-hr-wa-local}
+    volumes:
+      - wa_auth:/data/wa-auth
+    depends_on:
+      auth:
+        condition: service_started
+      dgraph-acl-init:
+        condition: service_completed_successfully
+    networks: [hr]
+    mem_limit: 256m
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+
+volumes:
+  wa_auth:
+  dgraph_zero:
+  dgraph_alpha:

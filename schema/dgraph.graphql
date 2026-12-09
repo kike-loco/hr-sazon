@@ -1,0 +1,26 @@
+# Stored as Dgraph predicates. The payload is the candidate document.
+# Candidate.id: string @index(exact) .
+# Candidate.token: string @index(exact) .
+# Candidate.status: string @index(exact) .
+# Candidate.client: string @index(exact) .
+# Candidate.payload: string .
+
+type Client {
+  slug: String! @id
+  name: String!
+  locations: [Location]
+}
+
+type Location {
+  city: String!
+  country: String!
+  sites: Int!
+}
+
+type Candidate {
+  id: String! @id
+  token: String! @search(by: [hash])
+  status: String! @search(by: [hash])
+  client: Client
+  payload: String
+}

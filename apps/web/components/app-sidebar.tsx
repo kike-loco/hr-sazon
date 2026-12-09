@@ -1,0 +1,128 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
+import {
+  BriefcaseIcon,
+  LayoutDashboardIcon,
+  MessageSquareQuoteIcon,
+  SettingsIcon,
+  WaypointsIcon,
+} from "lucide-react";
+import { BrandLockup } from "@/components/brand";
+import { NavUser } from "@/components/nav-user";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  useSidebar,
+} from "@/components/ui/sidebar";
+
+const itemDefs = [
+  { titleKey: "candidates" as const, href: "/candidatos", icon: LayoutDashboardIcon },
+  { titleKey: "jobs" as const, href: "/jobs", icon: BriefcaseIcon },
+  { titleKey: "workflow" as const, href: "/workflow", icon: WaypointsIcon },
+  { titleKey: "prefills" as const, href: "/prefills", icon: MessageSquareQuoteIcon },
+  { titleKey: "settings" as const, href: "/settings", icon: SettingsIcon },
+];
+
+/** raggen AppSidebar chrome — HR routes only (no org switcher). */
+export function AppSidebar({
+  email,
+  onLeave,
+}: {
+  email: string;
+  onLeave: () => void;
+}) {
+  const pathname = usePathname();
+  const { setOpenMobile, isMobile } = useSidebar();
+  const t = useTranslations("nav");
+  const tCommon = useTranslations("common");
+
+  function closeMobile() {
+    if (isMobile) setOpenMobile(false);
+  }
+
+  return (
+    <Sidebar>
+      <SidebarHeader className="border-border/50 border-b bg-linear-to-b from-background to-background/95 backdrop-blur-sm">
+        <div className="mb-0.5 flex items-center px-2 py-1.5">
+          <BrandLockup
+            href="/candidatos"
+            showSubtitle
+            size="md"
+            subtitle={tCommon("recruiting")}
+            textClassName="text-primary"
+          />
+        </div>
+      </SidebarHeader>
+      <SidebarContent className="px-0">
+        <SidebarGroup>
+          <div className="mb-2 px-2 py-1">
+            <span className="font-medium text-muted-foreground/70 text-xs uppercase tracking-wider">
+              {t("navigation")}
+            </span>
+          </div>
+          <SidebarMenu>
+            {itemDefs.map((item) => {
+              const active = pathname === item.href;
+              const Icon = item.icon;
+              const title = t(item.titleKey);
+              return (
+                <SidebarMenuItem key={item.href}>
+                  <SidebarMenuButton asChild isActive={active}>
+                    <Link
+                      className={`flex items-center gap-3 rounded-xl p-2 transition-all duration-300 ${
+                        active
+                          ? "border border-primary/10 bg-primary/5 shadow-lg shadow-primary/5"
+                          : "hover:border hover:border-border/50 hover:bg-muted/50"
+                      }`}
+                      href={item.href}
+                      data-nav={item.titleKey}
+                      aria-current={active ? "page" : undefined}
+                      onClick={closeMobile}
+                    >
+                      <div className="flex items-center justify-center">
+                        <Icon
+                          className={`h-4 w-4 ${
+                            active
+                              ? "text-primary"
+                              : "text-muted-foreground transition-all duration-300 hover:text-primary"
+                          }`}
+                        />
+                      </div>
+                      <span
+                        className={`font-normal transition-all duration-300 ${
+                          active ? "font-medium text-primary" : "text-foreground/80"
+                        }`}
+                      >
+                        {title}
+                      </span>
+                      {active ? (
+                        <div className="ml-auto h-2 w-2 animate-pulse rounded-full bg-primary" />
+                      ) : null}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              );
+            })}
+          </SidebarMenu>
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarFooter className="border-border/50 border-t bg-linear-to-t from-background to-background/95 px-0 backdrop-blur-sm">
+        <div className="mb-2 px-2 py-1">
+          <span className="font-medium text-muted-foreground/70 text-xs uppercase tracking-wider">
+            {t("user")}
+          </span>
+        </div>
+        <NavUser email={email} onLeave={onLeave} />
+      </SidebarFooter>
+    </Sidebar>
+  );
+}

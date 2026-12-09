@@ -1,0 +1,228 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/** Board flows assume WhatsApp is linked so the QR tour does not block the kanban. */
+async function login(page: Page) {
+  const response = await page.request.post("/api/session", { data: { e2e: true } });
+  expect(response.ok()).toBeTruthy();
+  await page.route("**/api/wa/status", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ready: true, bridge: true }),
+    }),
+  );
+  await page.addInitScript(() => sessionStorage.setItem("hr-wa-simulated-link", "1"));
+  await page.goto("/candidatos");
+  await expect(page.locator('[data-page-title="candidates"]')).toBeVisible();
+}
+
+test("frozen workflow refuses writes", async ({ page, request }) => {
+  await page.goto("/workflow");
+  await expect(page.getByText("guard-input")).toBeVisible();
+  await expect(page.getByText("dowhile")).toBeVisible();
+  await expect(page.getByRole("button", { name: /correr|ejecutar|run/i })).toHaveCount(0);
+  const response = await request.post("/api/workflow");
+  expect(response.status()).toBe(405);
+});
+
+test("chat qualifies, drag moves the card, and a bad token stays shut", async ({ page }) => {
+  await login(page);
+  await page.goto("/chat?instant=1");
+  await page.locator('[data-field="message"]').fill("Ana Ruiz, tengo licencia, estoy en Madrid, tiempo completo, turno de mañana, 2 años en Glovo, empiezo mañana");
+  await page.locator('[data-action="send"]').click();
+  await expect(page.getByText(/entrevista|apartar/)).toBeVisible();
+  const bubble = page.locator(".bubble").filter({ hasText: "perfil?t=" });
+  await expect(bubble).toBeVisible();
+  const token = (await bubble.innerText()).split("t=")[1]?.split(/\s/)[0];
+  expect(token).toBeTruthy();
+
+  await page.goto("/perfil?t=not-a-real-token");
+  await expect(page.locator('[data-alert="profile-token"]')).toBeVisible();
+
+  await page.goto("/candidatos");
+  const card = page.getByRole("button", { name: /Ana Ruiz/ }).first();
+  await expect(card).toBeVisible();
+  const anaId = await card.getAttribute("data-candidate");
+  expect(anaId).toBeTruthy();
+
+  const jobRes = await page.request.post("/api/jobs", {
+    data: {
+      title: "Repartidor Madrid",
+      jdUrl: "https://example.com/jd/repartidor",
+      contact: "talent@example.com",
+      location: "Madrid",
+    },
+  });
+  expect(jobRes.ok()).toBeTruthy();
+  const jobBody = await jobRes.json();
+  const jobId = jobBody.job.id as string;
+  const assign = await page.request.patch(`/api/candidates/${anaId}`, { data: { jobId } });
+  expect(assign.ok()).toBeTruthy();
+  await page.reload();
+  await expect(page.getByRole("button", { name: /Ana Ruiz/ }).first()).toBeVisible();
+
+  const cardAfter = page.getByRole("button", { name: /Ana Ruiz/ }).first();
+  await page.waitForTimeout(300);
+  const source = await cardAfter.boundingBox();
+  const target = await page.locator('[data-status="screening"]').boundingBox();
+  if (!source || !target) throw new Error("drag boxes");
+  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(source.x + source.width / 2 + 12, source.y + 8, { steps: 4 });
+  await page.mouse.move(target.x + target.width / 2, target.y + 110, { steps: 18 });
+  await page.mouse.up();
+  await expect(page.locator('[data-status="screening"]').getByRole("button", { name: /Ana Ruiz/ })).toBeVisible();
+
+  await page.goto(`/candidatos?c=${anaId}`);
+  await expect(page.locator("aside.side")).toBeVisible();
+  await expect(page.locator('[data-action="view-ficha"]').first()).toBeVisible();
+  await page.locator('[data-action="view-ficha"]').first().click();
+  await page.locator('.moves [data-status="rejected"]').click();
+  await page.locator('[data-field="discard-reason"]').fill("fuera de perfil");
+  await page.locator('[data-action="confirm-discard"]').click();
+  await expect(page.locator('[data-status="outcomes"] [data-status="rejected"]').getByRole("button", { name: /Ana Ruiz/ })).toBeVisible();
+
+  await page.goto(`/perfil?t=${token}`);
+  await expect(page.locator('[data-page-title="profile"]')).toBeVisible();
+});
+
+test("moving to screening without a job is rejected", async ({ page, request }) => {
+  await login(page);
+  await page.locator('[data-action="invite"]').click();
+  await page.locator('[data-field="invite-phone"]').fill("+34600777888");
+  await page.locator('[data-action="send-invite"]').click();
+  await expect(page.getByRole("button", { name: /\+34600777888/ })).toBeVisible();
+  await page.locator('[data-action="close-invite"]').click();
+
+  const card = page.getByRole("button", { name: /\+34600777888/ }).first();
+  const candidateId = await card.getAttribute("data-candidate");
+  expect(candidateId).toBeTruthy();
+
+  const blocked = await request.patch(`/api/candidates/${candidateId}`, {
+    data: { status: "screening" },
+  });
+  expect(blocked.status()).toBe(400);
+  expect((await blocked.json()).error).toBe("job");
+
+  await page.waitForTimeout(300);
+  const source = await card.boundingBox();
+  const target = await page.locator('[data-status="screening"]').boundingBox();
+  if (!source || !target) throw new Error("drag boxes");
+  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(source.x + source.width / 2 + 12, source.y + 8, { steps: 4 });
+  await page.mouse.move(target.x + target.width / 2, target.y + 110, { steps: 18 });
+  await page.mouse.up();
+  await expect(page.locator('[data-status="contacted"]').getByRole("button", { name: /\+34600777888/ })).toBeVisible();
+});
+
+test("discard asks for a reason, invite creates a phone, and whatsapp inbound answers", async ({ page, request }) => {
+  await login(page);
+  await page.goto("/chat?instant=1");
+  const box = page.locator('[data-field="message"]');
+  await box.fill("Luis Mora");
+  await page.locator('[data-action="send"]').click();
+  await expect(page.getByText(/licencia/)).toBeVisible();
+  await box.fill("no tengo licencia");
+  await page.locator('[data-action="send"]').click();
+  await expect(page.getByText(/es así/)).toBeVisible();
+  await box.fill("sí");
+  await page.locator('[data-action="send"]').click();
+  await expect(page.getByText("sin licencia vigente")).toBeVisible();
+
+  await page.goto("/candidatos");
+  await expect(page.locator('[data-status="outcomes"] [data-status="rejected"]').getByRole("button", { name: /Luis Mora/ })).toBeVisible();
+
+  await page.locator('[data-action="invite"]').click();
+  await page.locator('[data-field="invite-phone"]').fill("+34600111222");
+  await page.locator('[data-action="send-invite"]').click();
+  await expect(page.getByRole("button", { name: /\+34600111222/ })).toBeVisible();
+
+  const inbound = await request.post("/api/wa/inbound", {
+    data: { from: "+34600000000", text: "hola, soy Marta Díaz" },
+  });
+  expect(inbound.ok()).toBeTruthy();
+  const body = await inbound.json();
+  expect(body.reply.length).toBeGreaterThan(0);
+});
+
+test("login is only the mark and Google, and the QR tour cannot be skipped", async ({ page }) => {
+  await page.goto("/login");
+  await expect(page.getByRole("img", { name: "HR" })).toBeVisible();
+  await expect(page.locator('[data-action="google-sign-in"]')).toBeVisible();
+  await expect(page.getByRole("button", { name: /Oscuro|Dark/i })).toHaveCount(0);
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+
+  await page.request.post("/api/session", { data: { e2e: true } });
+  await page.route("**/api/wa/status", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ready: false, bridge: false }),
+    }),
+  );
+  await page.addInitScript(() => sessionStorage.removeItem("hr-wa-simulated-link"));
+  await page.goto("/candidatos");
+  await expect(page.locator(".driver-popover-hr")).toBeVisible();
+  await expect(page.locator("#wa-qr")).toBeVisible();
+  await expect(page.locator("#wa-qr [data-qr-surface]")).toBeVisible();
+  await expect(page.locator(".driver-popover-close-btn")).toBeHidden();
+});
+
+test("another recruiter does not see these candidates", async ({ page }) => {
+  await page.request.post("/api/session", { data: { e2e: true } });
+  await page.goto("/chat?instant=1");
+  await page.locator('[data-field="message"]').fill("Ana Ruiz, tengo licencia");
+  await page.locator('[data-action="send"]').click();
+  await page.request.post("/api/session", { data: { e2e: true, as: "other" } });
+  await page.goto("/candidatos");
+  await expect(page.getByRole("button", { name: /Ana Ruiz/ })).toHaveCount(0);
+});
+
+test("board nav has no Conversaciones link and chat toggles from a card", async ({ page }) => {
+  await login(page);
+  const nav = page.locator('[data-slot="sidebar"]');
+  await expect(nav.getByRole("link", { name: "Chat", exact: true })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Conversaciones" })).toHaveCount(0);
+  await expect(nav.locator('[data-nav="candidates"]')).toBeVisible();
+  await expect(nav.locator('[data-nav="jobs"]')).toBeVisible();
+  await expect(nav.locator('[data-nav="workflow"]')).toBeVisible();
+  await expect(nav.locator('[data-nav="prefills"]')).toBeVisible();
+  await expect(nav.locator('[data-nav="settings"]')).toBeVisible();
+
+  await page.locator('[data-action="invite"]').click();
+  await page.locator('[data-field="invite-phone"]').fill("+34600999888");
+  await page.locator('[data-action="send-invite"]').click();
+  await expect(page.getByRole("button", { name: /\+34600999888/ })).toBeVisible();
+  await page.locator('[data-action="close-invite"]').click();
+  await expect(page.locator('[data-dialog="invite"]')).toHaveCount(0);
+
+  const card = page.getByRole("button", { name: /\+34600999888/ }).first();
+  await card.click();
+  const chat = page.locator("aside.side");
+  await expect(chat).toBeVisible();
+  await card.click();
+  await expect(chat).toHaveCount(0);
+});
+
+test("theme switch updates color-scheme and persists", async ({ page }) => {
+  await login(page);
+  const scheme = () => page.evaluate(() => ({
+    dark: document.documentElement.classList.contains("dark"),
+    colorScheme: getComputedStyle(document.documentElement).colorScheme,
+  }));
+
+  async function openProfileTheme() {
+    await page.getByRole("button", { name: /Reclutador|Recruiter/i }).click();
+    return page.getByRole("switch", { name: /Tema oscuro|Dark theme/i });
+  }
+
+  const darkToggle = await openProfileTheme();
+  await darkToggle.click();
+  await expect.poll(scheme).toEqual({ dark: true, colorScheme: "dark" });
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await expect.poll(scheme).toEqual({ dark: true, colorScheme: "dark" });
+
+  const lightToggle = await openProfileTheme();
+  await lightToggle.click();
+  await expect.poll(scheme).toEqual({ dark: false, colorScheme: "light" });
+});

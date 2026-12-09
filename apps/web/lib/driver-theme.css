@@ -1,0 +1,108 @@
+/* Driver.js — tokens aligned with tweakcn Vercel / shadcn theme */
+
+:root {
+  --driver-overlay-color: var(--foreground);
+  --driver-overlay-opacity: 0.42;
+  --driver-stage-padding: 10;
+  --driver-stage-radius: 8;
+}
+
+.dark {
+  --driver-overlay-opacity: 0.58;
+}
+
+.driver-popover.driver-popover-hr {
+  color: var(--popover-foreground);
+  background-color: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 6%, transparent),
+    0 12px 40px color-mix(in oklab, var(--foreground) 14%, transparent);
+  min-width: min(18rem, calc(100vw - 2rem));
+  max-width: min(22rem, calc(100vw - 2rem));
+  padding: 1rem 1.15rem;
+}
+
+.driver-popover.driver-popover-hr * {
+  font-family: var(--font-sans);
+}
+
+.driver-popover.driver-popover-hr .driver-popover-title {
+  color: var(--foreground);
+  font-size: var(--text-md);
+  font-weight: 620;
+  line-height: 1.35;
+}
+
+.driver-popover.driver-popover-hr .driver-popover-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.driver-popover.driver-popover-hr .driver-wa-mark {
+  flex-shrink: 0;
+  color: var(--wa-brand, #25d366);
+}
+
+.driver-popover.driver-popover-hr .driver-popover-description {
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.driver-popover.driver-popover-hr .driver-popover-close-btn {
+  color: var(--muted-foreground);
+}
+
+.driver-popover.driver-popover-hr .driver-popover-close-btn:hover,
+.driver-popover.driver-popover-hr .driver-popover-close-btn:focus-visible {
+  color: var(--foreground);
+}
+
+.driver-popover.driver-popover-hr .driver-popover-footer button {
+  background-color: var(--secondary);
+  color: var(--secondary-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  text-shadow: none;
+}
+
+.driver-popover.driver-popover-hr .driver-popover-footer button:hover,
+.driver-popover.driver-popover-hr .driver-popover-footer button:focus-visible {
+  background-color: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.driver-popover.driver-popover-hr .driver-popover-progress-text {
+  color: var(--muted-foreground);
+}
+
+.driver-popover.driver-popover-hr .driver-popover-arrow {
+  border-color: var(--popover);
+}
+
+.driver-popover.driver-popover-hr .driver-popover-arrow-side-left {
+  border-left-color: var(--popover);
+}
+
+.driver-popover.driver-popover-hr .driver-popover-arrow-side-right {
+  border-right-color: var(--popover);
+}
+
+.driver-popover.driver-popover-hr .driver-popover-arrow-side-top {
+  border-top-color: var(--popover);
+}
+
+.driver-popover.driver-popover-hr .driver-popover-arrow-side-bottom {
+  border-bottom-color: var(--popover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .driver-fade .driver-overlay,
+  .driver-fade .driver-popover {
+    animation: none;
+  }
+}

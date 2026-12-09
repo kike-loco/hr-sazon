@@ -1,0 +1,62 @@
+{
+  "id": "screening-turn",
+  "name": "Screening turn",
+  "stepGraph": [
+    {
+      "type": "step",
+      "step": {
+        "id": "guard-input",
+        "description": "Corta inyección, cambio de rol y temas fuera de la vacante.",
+        "canSuspend": false
+      }
+    },
+    {
+      "type": "step",
+      "step": {
+        "id": "extract",
+        "description": "Saca JSON del turno. El modelo no decide el descarte.",
+        "canSuspend": false
+      }
+    },
+    {
+      "type": "step",
+      "step": {
+        "id": "tools",
+        "description": "Zona, FAQ, ficha y huecos.",
+        "canSuspend": false
+      }
+    },
+    {
+      "type": "step",
+      "step": {
+        "id": "rules",
+        "description": "Siguiente intención, puntaje y columna del kanban.",
+        "canSuspend": false
+      }
+    },
+    {
+      "type": "loop",
+      "step": {
+        "type": "step",
+        "step": {
+          "id": "draft",
+          "description": "Redacta en personaje. Si el guard de salida falla, vuelve a entrar.",
+          "canSuspend": false
+        }
+      },
+      "serializedCondition": {
+        "id": "draft-condition",
+        "fn": "async ({ inputData }) => inputData.clean !== true"
+      },
+      "loopType": "dowhile"
+    },
+    {
+      "type": "step",
+      "step": {
+        "id": "cadence",
+        "description": "Pausa, escritura, typo raro y un borrador que se revoca.",
+        "canSuspend": false
+      }
+    }
+  ]
+}

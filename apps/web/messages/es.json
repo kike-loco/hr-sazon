@@ -1,0 +1,360 @@
+{
+  "meta": {
+    "title": "HR-challenge",
+    "description": "Screening de repartidores para Grupo Sazón"
+  },
+  "common": {
+    "skipToContent": "Saltar al contenido",
+    "close": "Cerrar",
+    "cancel": "Cancelar",
+    "send": "Enviar",
+    "retry": "Reintentar",
+    "save": "Guardar",
+    "loading": "Cargando…",
+    "unnamed": "Sin nombre",
+    "recruiter": "Reclutador",
+    "recruiting": "Reclutamiento",
+    "candidate": "Candidato",
+    "yes": "Sí",
+    "no": "No"
+  },
+  "nav": {
+    "navigation": "Navegación",
+    "user": "Usuario",
+    "home": "Inicio",
+    "candidates": "Candidatos",
+    "jobs": "Jobs",
+    "workflow": "Workflow",
+    "prefills": "Prefills",
+    "settings": "Ajustes",
+    "signOut": "Salir",
+    "theme": "Tema",
+    "themeDark": "Tema oscuro",
+    "language": "Idioma",
+    "localeEn": "Inglés (EE. UU.)",
+    "localeEs": "Español (España)"
+  },
+  "login": {
+    "title": "Entra a tu cuenta",
+    "lede": "Acceso para el equipo de reclutamiento de Grupo Sazón.",
+    "openingGoogle": "Abriendo Google…",
+    "googleFailed": "Google no abrió la sesión.",
+    "googleFailedRetry": "Google no abrió la sesión. Prueba otra vez.",
+    "missingConfig": "Falta la configuración de Google en este entorno.",
+    "continueWithGoogle": "Continuar con Google"
+  },
+  "candidates": {
+    "title": "Candidatos a reparto",
+    "lede": "Arrastra una tarjeta para moverla de columna. Un clic abre el chat.",
+    "invite": "Invitar",
+    "linkWhatsApp": "Vincular WhatsApp",
+    "loadingBoard": "Cargando el tablero…",
+    "loadError": "El tablero no cargó. Reintenta.",
+    "empty": "Todavía no entra nadie. Invita por WhatsApp.",
+    "moveFailed": "El cambio no se guardó. Vuelve a soltar la tarjeta.",
+    "jobRequired": "Asigna un job antes de pasar de Contacted.",
+    "movedTo": "{name} está en {column}.",
+    "fichaFallback": "La ficha",
+    "openFicha": "Abrir ficha de {name}",
+    "viewFicha": "Ver ficha"
+  },
+  "ficha": {
+    "title": "Ficha del candidato",
+    "description": "Identidad del candidato y descarga de CV.",
+    "loadError": "La ficha no abrió. Ciérrala y vuelve a abrirla.",
+    "cv": "CV",
+    "cvDownload": "Descargar CV",
+    "cvNotReady": "CV aún no disponible.",
+    "job": "Job",
+    "jobNone": "Sin job asignado",
+    "jobSaved": "Job vinculado al candidato.",
+    "jobSaveError": "No se pudo vincular el job. Inténtalo de nuevo.",
+    "moveStatus": "Mover a"
+  },
+  "jobs": {
+    "title": "Jobs",
+    "lede": "Vacantes con enlace al JD y contacto. Vincula un job al candidato desde Interested en adelante.",
+    "add": "Nuevo job",
+    "edit": "Editar",
+    "delete": "Eliminar",
+    "cancel": "Cancelar",
+    "create": "Añadir job",
+    "update": "Actualizar job",
+    "titleField": "Título",
+    "jdUrl": "Enlace JD",
+    "jdUrlPlaceholder": "https://…",
+    "contact": "Contacto",
+    "location": "Ubicación",
+    "employmentType": "Tipo",
+    "employmentTypePlaceholder": "Tiempo completo, parcial…",
+    "notes": "Notas",
+    "fieldsRequired": "Título, enlace JD y contacto son obligatorios.",
+    "saved": "Job guardado.",
+    "saveError": "No se pudo guardar el job. Inténtalo de nuevo.",
+    "loadError": "No se pudieron cargar los jobs. Recarga la página.",
+    "empty": "Aún no hay jobs. Añade uno arriba."
+  },
+  "discard": {
+    "title": "Descartar candidato",
+    "description": "Indica el motivo del descarte para dejarlo en el historial.",
+    "reason": "Por qué se descarta",
+    "confirm": "Descartar"
+  },
+  "invite": {
+    "title": "Invitar por WhatsApp",
+    "description": "Añade un teléfono al tablero como Contacted. Tú empiezas el hilo de WhatsApp.",
+    "sending": "Añadiendo al tablero…",
+    "phone": "Teléfono",
+    "phonePlaceholder": "+34 600 000 000",
+    "error": "Ese teléfono no se guardó. Revisa el número.",
+    "sent": "En el tablero como Contacted. Abre el chat para escribir primero.",
+    "pending": "La persona ya está en el tablero. Vincula WhatsApp cuando quieras escribir.",
+    "submit": "Añadir al tablero"
+  },
+  "status": {
+    "sourcing": {
+      "label": "Sourcing",
+      "subtitle": "Entrada",
+      "description": "Candidatos identificados, aún sin contactar."
+    },
+    "contacted": {
+      "label": "Contacted",
+      "description": "Primer contacto realizado; esperando respuesta."
+    },
+    "interested": {
+      "label": "Interested",
+      "description": "Candidato interesado y dispuesto a continuar."
+    },
+    "screening": {
+      "label": "Screening",
+      "description": "Revisión de CV, experiencia, expectativas salariales y requisitos."
+    },
+    "hr_interview": {
+      "label": "HR Interview",
+      "description": "Entrevista inicial con Talent Acquisition / HR."
+    },
+    "technical_interview": {
+      "label": "Technical Interview",
+      "description": "Evaluación técnica, pruebas o entrevistas con Engineering."
+    },
+    "hiring_manager": {
+      "label": "Hiring Manager",
+      "description": "Entrevista con responsable del equipo o manager."
+    },
+    "final_interview": {
+      "label": "Final Interview",
+      "description": "Última ronda de entrevistas y decisión."
+    },
+    "offer": {
+      "label": "Offer",
+      "description": "Oferta enviada; negociación de condiciones."
+    },
+    "hired": {
+      "label": "Hired",
+      "subtitle": "Won",
+      "description": "Oferta aceptada y contratación completada."
+    },
+    "rejected": {
+      "label": "Rejected / Disqualified",
+      "subtitle": "Lost",
+      "description": "Candidato descartado por HR, entrevistador o decisión propia."
+    },
+    "on_hold": {
+      "label": "On Hold",
+      "description": "Proceso pausado por disponibilidad, presupuesto o decisión interna."
+    },
+    "outcomes": {
+      "label": "Rutas",
+      "subtitle": "Cierre",
+      "description": "Resultados terminales del proceso: contratado, descartado o en espera. Arrastra a la subruta."
+    }
+  },
+  "chat": {
+    "title": "Chat",
+    "ficha": "Ficha",
+    "closeChat": "Cerrar chat",
+    "pickCandidate": "Elige un candidato en el tablero para abrir su hilo.",
+    "linkToWrite": "Vincula WhatsApp para escribir a los candidatos.",
+    "firstStep": "Primer paso",
+    "scanQr": "Escanea el código con WhatsApp.",
+    "bridgeNoQr": "El puente aún no envió un QR. Puedes simular el vínculo en local.",
+    "noBridge": "Sin puente local. Usa el QR de demo o simula el vínculo.",
+    "simulateLink": "Simular vínculo completado",
+    "loadError": "El chat no cargó. Reintenta.",
+    "pickOnBoard": "Elige un candidato en el tablero.",
+    "noThreads": "Sin hilos todavía.",
+    "pendingQr": "El mensaje sale al escanear el QR de WhatsApp.",
+    "noWaPhone": "Sin teléfono de WhatsApp.",
+    "sendFailed": "El mensaje no salió. Prueba otra vez.",
+    "quickReplies": "Respuestas rápidas según el estado",
+    "message": "Mensaje",
+    "placeholder": "Mensaje de WhatsApp…"
+  },
+  "waTour": {
+    "title": "Vincula WhatsApp",
+    "description": "Este es el primer paso obligatorio. Escanea el código para asociar la cuenta."
+  },
+  "settings": {
+    "title": "Ajustes",
+    "lede": "Tu perfil de cuenta.",
+    "yourAccount": "Tu cuenta",
+    "name": "Nombre",
+    "email": "Correo",
+    "organization": "Organización",
+    "role": "Rol",
+    "saveProfile": "Guardar nombre",
+    "saving": "Guardando…",
+    "profileSaved": "Nombre guardado.",
+    "profileSaveError": "No se pudo guardar el nombre. Inténtalo de nuevo.",
+    "loadError": "No se pudo cargar tu sesión. Recarga la página."
+  },
+  "prefills": {
+    "title": "Prefills",
+    "lede": "Respuestas rápidas prellenadas para el chat. Asígnalas a un estado del pipeline. Usa {{placeholders}} para insertar valores al tocar un chip.",
+    "manageLink": "Gestionar Prefills",
+    "placeholdersTitle": "Placeholders disponibles",
+    "placeholderCandidateName": "Nombre completo del candidato",
+    "placeholderRecruiterName": "Tu nombre de reclutador",
+    "placeholderOrganization": "Id / nombre de la organización",
+    "placeholderCandidatePhone": "Teléfono WhatsApp del candidato",
+    "placeholderStatus": "Id del estado actual del pipeline",
+    "add": "Nuevo prefill",
+    "edit": "Editar",
+    "delete": "Eliminar",
+    "cancel": "Cancelar",
+    "create": "Añadir prefill",
+    "update": "Actualizar prefill",
+    "status": "Estado del pipeline",
+    "textEs": "Mensaje (español)",
+    "textEn": "Mensaje (inglés)",
+    "textPlaceholder": "Hola {{candidateName}}, …",
+    "textRequired": "Añade al menos un idioma.",
+    "saved": "Prefill guardado.",
+    "saveError": "No se pudo guardar el prefill. Inténtalo de nuevo.",
+    "loadError": "No se pudieron cargar los prefills. Recarga la página.",
+    "empty": "Aún no hay prefills. Añade uno arriba."
+  },
+  "workflow": {
+    "title": "Cómo corre un turno",
+    "lede": "Este es el grafo que serializa Mastra. Está congelado: no se lanza ni se edita desde aquí.",
+    "loading": "Cargando el grafo…",
+    "loadError": "El grafo no cargó. Recarga la página.",
+    "step": "paso",
+    "start": "Inicio",
+    "end": "Fin",
+    "diagramLabel": "Diagrama del workflow de Mastra"
+  },
+  "notFound": {
+    "title": "No encontrado",
+    "lede": "Esa ruta no existe en HR-challenge.",
+    "goCandidates": "Ir a Candidatos"
+  },
+  "theme": {
+    "legend": "Tema",
+    "light": "Claro",
+    "dark": "Oscuro",
+    "system": "Sistema"
+  },
+  "candidateChat": {
+    "title": "Nuria",
+    "lede": "Reclutadora de Grupo Sazón. Una pregunta cada vez.",
+    "typing": "Nuria está escribiendo.",
+    "empty": "Escríbele como lo harías por WhatsApp.",
+    "sendError": "No salió el mensaje. Prueba otra vez.",
+    "message": "Mensaje",
+    "placeholder": "Tu mensaje…"
+  },
+  "profileForm": {
+    "title": "Tu ficha",
+    "name": "Nombre",
+    "lastName": "Apellido",
+    "notes": "Notas",
+    "notesPlaceholder": "Algo que quieras contarnos…",
+    "license": "Licencia",
+    "city": "Ciudad",
+    "availability": "Disponibilidad",
+    "fullTime": "Tiempo completo",
+    "partTime": "Medio tiempo",
+    "weekends": "Fines de semana",
+    "schedule": "Horario",
+    "morning": "Mañana",
+    "afternoon": "Tarde",
+    "evening": "Noche",
+    "flexible": "Flexible",
+    "experienceYears": "Años de reparto",
+    "apps": "Apps",
+    "start": "Inicio",
+    "missing": "Este enlace no abre ninguna ficha.",
+    "error": "La ficha no abrió. Recarga la página.",
+    "saved": "Listo. {summary}"
+  },
+  "a11y": {
+    "demoQr": "Código QR de demostración",
+    "linkQr": "Código para vincular WhatsApp",
+    "avatar": "Avatar de {name}",
+    "breadcrumb": "Ruta de navegación"
+  },
+  "quickReplies": {
+    "sourcing": [
+      "Hola, vi tu perfil y me gustaría platicar sobre una vacante. ¿Tienes un momento?",
+      "¿Te interesa conocer una oportunidad alineada a tu experiencia?",
+      "¿Cuál es el mejor horario para una llamada breve?"
+    ],
+    "contacted": [
+      "Te escribo para dar seguimiento a mi mensaje anterior. ¿Pudiste revisarlo?",
+      "¿Sigues disponible para platicar de la vacante?",
+      "Si prefieres, te mando un resumen por aquí y agendamos después."
+    ],
+    "interested": [
+      "¡Genial! ¿Me puedes compartir tu CV actualizado?",
+      "¿Cuál es tu expectativa salarial y disponibilidad para empezar?",
+      "¿En qué ciudad estás y trabajas remoto, híbrido o presencial?"
+    ],
+    "screening": [
+      "¿Me confirmas años de experiencia relevantes para el rol?",
+      "¿Puedes enviarme tu CV o LinkedIn actualizado?",
+      "¿Tienes disponibilidad esta semana para una llamada de screening?",
+      "¿Hay algún requisito del rol que quieras aclarar antes de seguir?"
+    ],
+    "hr_interview": [
+      "Te confirmo la entrevista con HR. ¿Te funciona [día/hora]?",
+      "¿Prefieres Zoom, Meet o llamada telefónica?",
+      "¿Necesitas reprogramar? Dime dos horarios alternativos."
+    ],
+    "technical_interview": [
+      "La siguiente es la entrevista técnica. ¿Confirmas [día/hora]?",
+      "Te comparto el formato: breve intro + ejercicios prácticos.",
+      "¿Prefieres algo de prep material antes de la sesión?",
+      "Si necesitas más tiempo, avísame y lo reagendamos."
+    ],
+    "hiring_manager": [
+      "Siguiente paso: entrevista con el hiring manager. ¿Te funciona [día/hora]?",
+      "El manager querrá conocer tu experiencia reciente y motivaciones.",
+      "¿Tienes preguntas sobre el equipo o el día a día del rol?"
+    ],
+    "final_interview": [
+      "Última ronda: entrevista final. ¿Confirmas [día/hora]?",
+      "¿Hay algo que quieras reforzar antes de la decisión?",
+      "Cualquier duda sobre el proceso o el equipo, aquí estoy."
+    ],
+    "offer": [
+      "Te enviamos la oferta. ¿Pudiste revisarla?",
+      "¿Quieres agendar una llamada para aclarar condiciones?",
+      "Dime qué puntos te gustaría negociar (salario, inicio, beneficios).",
+      "¿Cuál sería tu fecha ideal de ingreso?"
+    ],
+    "hired": [
+      "¡Bienvenido/a al equipo! Pronto te compartimos los siguientes pasos de onboarding.",
+      "¿Confirmas tu fecha de inicio y datos para el alta?",
+      "Si necesitas algo antes del primer día, escríbeme por aquí."
+    ],
+    "rejected": [
+      "Valoramos mucho tu interés; te tendremos en cuenta para roles futuros."
+    ],
+    "on_hold": [
+      "El proceso está en pausa por ahora. Te aviso en cuanto se reactive.",
+      "¿Sigues interesado/a si retomamos en las próximas semanas?",
+      "Mientras tanto, ¿hay cambio en tu disponibilidad o expectativa?"
+    ]
+  }
+}

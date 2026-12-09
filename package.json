@@ -1,0 +1,14 @@
+{
+  "name": "sazon-screening",
+  "private": true,
+  "workspaces": [
+    "packages/screening",
+    "services/agent",
+    "apps/web"
+  ],
+  "scripts": {
+    "test": "npm test -w @sazon/screening",
+    "dev": "npm run dev -w @sazon/web",
+    "build": "npm run build -w @sazon/web"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "@sazon/agent",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "node --experimental-strip-types src/server.ts"
+  },
+  "dependencies": {
+    "@mastra/core": "^1.8.0",
+    "@sazon/screening": "*",
+    "zod": "^3.24.2"
+  }
+}
