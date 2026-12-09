@@ -30,12 +30,14 @@ import {
 import type { Prefill } from "@/lib/prefills";
 import { enterPanel, leavePanel } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { allowWaSimulate } from "@/lib/wa-simulate";
 import { startWaLinkTour } from "@/lib/wa-link-tour";
 import { sileo } from "sileo";
 
 type Health = { ready: boolean; bridge: boolean };
 
 const SIM_KEY = "hr-wa-simulated-link";
+const CAN_SIMULATE = allowWaSimulate();
 
 const CHAT_FLAGS: { locale: ChatLocale; flag: string; label: string }[] = [
   { locale: "es", flag: "🇪🇸", label: "Español" },
@@ -156,7 +158,7 @@ export function RecruiterChat({
 
   useEffect(() => {
     try {
-      setSimulated(sessionStorage.getItem(SIM_KEY) === "1");
+      setSimulated(CAN_SIMULATE && sessionStorage.getItem(SIM_KEY) === "1");
     } catch {
       /* ignore */
     }
@@ -238,6 +240,7 @@ export function RecruiterChat({
   }, []);
 
   function simulateLink() {
+    if (!CAN_SIMULATE) return;
     try {
       sessionStorage.setItem(SIM_KEY, "1");
     } catch {
@@ -446,14 +449,16 @@ export function RecruiterChat({
                       ? t("bridgeNoQr")
                       : t("noBridge")}
                 </p>
-                <button
-                  type="button"
-                  className="primary qr-simulate"
-                  data-action="simulate-wa-link"
-                  onClick={simulateLink}
-                >
-                  {t("simulateLink")}
-                </button>
+                {CAN_SIMULATE ? (
+                  <button
+                    type="button"
+                    className="primary qr-simulate"
+                    data-action="simulate-wa-link"
+                    onClick={simulateLink}
+                  >
+                    {t("simulateLink")}
+                  </button>
+                ) : null}
               </div>
             ) : null}
 
