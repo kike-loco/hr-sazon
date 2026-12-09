@@ -1,18 +1,22 @@
-# Grupo Sazón — screening de repartidores
+# HR-Sazón — screening de repartidores
 
 Nuria filtra candidatos a reparto para Grupo Sazón (45 locales, España y México). El modelo redacta. El código decide la columna, el descarte y el puntaje.
 
-El enunciado pedía Python. El orquestador es Mastra, en TypeScript, porque el loop, los guards y la cadencia viven en un workflow que se puede mirar. La decisión de contratar o descartar no la toma el modelo.
+El orquestador de turnos es **LangGraph** (servicio `langgraph`). Las APIs de producto viven en **FastAPI** (`services/api`) con rewrite desde Next. La decisión de contratar o descartar no la toma el modelo.
 
 ## Cómo correrlo
 
 ```bash
 npm install
+# Env: Vercel is the source of truth (kike-loco/hr-sazon). See docs/vercel-env.md
+vercel link --yes --project hr-sazon --scope kike-loco
+vercel env pull .env.local --yes
 npm test
+npm run test:contracts -w @sazon/web
 npm run dev
 ```
 
-El tablero entra con Google (proyecto Firebase `hr-challenge-hr`, marca HR-challenge). El chat está en `/chat`. El grafo congelado está en `/workflow`. Invitar crea un candidato con teléfono y le escribe por WhatsApp.
+El tablero entra con Google (proyecto Firebase `hr-challenge-hr`, marca **HR-Sazón**). El chat está en `/chat`. El grafo congelado está en `/workflow`. Invitar añade un teléfono en Sourcing; **Crear candidato** da de alta sin WhatsApp.
 
 En local, el botón de Google habla con el emulador de Auth (solo el puerto 9099). Producción no define esas variables y sigue con el proyecto real:
 
@@ -25,27 +29,29 @@ npm run dev
 
 Abre http://127.0.0.1:3010/login y pulsa Continuar con Google. El emulador muestra un selector de cuenta falso.
 
-Con Docker Compose hay cinco servicios de producto:
+Compose (`name: Sazon-HR`):
 
-| Servicio | Puerto host | Rol |
-| --- | --- | --- |
-| `auth` | 9099 | Firebase Auth emulator (compartido) |
-| `dgraph` | 8080 / 9080 | Alpha con ACL |
-| `mastra` | 4111 | workflows / turnos |
-| `web` | 3010 | Next.js + `app/api/**` como microservicios |
-| `wa` | 8088 | sesión viva WhatsApp Web (Baileys) |
-
-Se hablan por DNS (`auth`, `dgraph`, `mastra`, `web`, `wa`). ACL + custom claims: `docs/acl.md`.
+| Servicio | container_name | Puerto host | Rol |
+| --- | --- | --- | --- |
+| `auth` | `sazon-hr-auth` | 9099 | Firebase Auth emulator |
+| `dgraph` | `sazon-hr-dgraph` | 8080 / 9080 | Alpha con ACL |
+| `langgraph` | `sazon-hr-langgraph` | 4111 | LangGraph / turnos |
+| `api` | `sazon-hr-api` | 8020 | FastAPI |
+| `web` | **`Sazon-HR`** | 3010 | Next.js UI (+ rewrite a API) |
+| `wa` | `sazon-hr-wa` | 8088 | sesión viva WhatsApp Web (Baileys) |
 
 ```bash
 docker compose up --build
 ```
 
+Prod: `https://hr-sazon.raggen.ai` — ver `docs/deploy.md`.
+
 ## Qué hay
 
 - `packages/screening` — reglas, guards, cadencia y el corpus.
-- `services/agent` — Mastra (`mastra` en Compose): el mismo turno, puerto 4111.
-- `apps/web` — kanban, chat, ficha por `?t=`, grafo y APIs en `app/api/**`.
+- `services/agent` — LangGraph (`langgraph` en Compose): el mismo turno, puerto 4111.
+- `services/api` — FastAPI (`api`): candidates, invite, perfil, jobs, prefills, chat.
+- `apps/web` — kanban, chat, ficha por `?t=`, grafo y shell Next.
 - `services/wa-bridge` — Baileys (`wa`): sesión WA Web; no se commitea.
 - `services/auth-emulator` — Auth local en 9099.
 - `services/dgraph-acl-init` — schema + usuarios/grupos ACL.
@@ -55,7 +61,8 @@ docker compose up --build
 - Knockouts y el enlace salen de plantillas. Un typo o un mensaje borrado no los toca.
 - El tablero no es anónimo. La ficha del candidato sí, y solo con el token.
 - `/workflow` no ejecuta nada. Un POST responde 405.
+- Colores de status: naranja → amarillo → verde (`hired`); `rejected` rojo; `on_hold` purple.
 
 ## Después
 
-Auth de recruiters de verdad, un vendor de ATS, y voz. El diseño del ATS está en `docs/ats.md`. El proceso está en `docs/proceso.md`.
+Fase 2 (WhatsApp Business): `docs/fase2-wa-business.md`. Auth de recruiters de verdad, un vendor de ATS, y voz. El diseño del ATS está en `docs/ats.md`. El proceso está en `docs/proceso.md`.
