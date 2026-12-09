@@ -36,6 +36,7 @@ import { RecruiterChat } from "@/components/recruiter-chat";
 import { Stage } from "@/components/stage";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import type { Job } from "@/lib/jobs";
+import { allowWaSimulate } from "@/lib/wa-simulate";
 import {
   BOARD_COLUMNS,
   candidateHasJob,
@@ -279,7 +280,7 @@ export function Board() {
         const body = (await response.json()) as { ready?: boolean };
         let simulated = false;
         try {
-          simulated = sessionStorage.getItem("hr-wa-simulated-link") === "1";
+          simulated = allowWaSimulate() && sessionStorage.getItem("hr-wa-simulated-link") === "1";
         } catch {
           /* ignore */
         }
