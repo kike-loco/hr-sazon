@@ -30,14 +30,13 @@ import {
 import type { Prefill } from "@/lib/prefills";
 import { enterPanel, leavePanel } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { allowWaSimulate } from "@/lib/wa-simulate";
 import { startWaLinkTour } from "@/lib/wa-link-tour";
 import { sileo } from "sileo";
 
 type Health = { ready: boolean; bridge: boolean };
 
-const SIM_KEY = "hr-wa-simulated-link";
-const CAN_SIMULATE = allowWaSimulate();
+/** Inlined env check — keeps simulate UI out of prod client bundles. */
+const WA_SIM_ON = process.env.NEXT_PUBLIC_ALLOW_WA_SIMULATE === "1";
 
 const CHAT_FLAGS: { locale: ChatLocale; flag: string; label: string }[] = [
   { locale: "es", flag: "🇪🇸", label: "Español" },
@@ -95,7 +94,7 @@ export function RecruiterChat({
   const [health, setHealth] = useState<Health>({ ready: false, bridge: false });
   const [waPhase, setWaPhase] = useState<"loading" | "ready">("loading");
   const [simulated, setSimulated] = useState(false);
-  const [qrKind, setQrKind] = useState<"real" | "dummy">("dummy");
+  const [qrKind, setQrKind] = useState<"real" | "waiting" | "dummy">("dummy");
   const [present, setPresent] = useState(open);
   const [panel, setPanel] = useState<HTMLElement | null>(null);
   const [draft, setDraft] = useState("");
@@ -157,8 +156,9 @@ export function RecruiterChat({
   }, [open, present, panel]);
 
   useEffect(() => {
+    if (!WA_SIM_ON) return;
     try {
-      setSimulated(CAN_SIMULATE && sessionStorage.getItem(SIM_KEY) === "1");
+      setSimulated(sessionStorage.getItem("hr-wa-simulated-link") === "1");
     } catch {
       /* ignore */
     }
@@ -235,22 +235,9 @@ export function RecruiterChat({
     if (picked) writeChatLocale(picked, next);
   }
 
-  const onQrKind = useCallback((kind: "real" | "dummy") => {
+  const onQrKind = useCallback((kind: "real" | "waiting" | "dummy") => {
     setQrKind(kind);
   }, []);
-
-  function simulateLink() {
-    if (!CAN_SIMULATE) return;
-    try {
-      sessionStorage.setItem(SIM_KEY, "1");
-    } catch {
-      /* ignore */
-    }
-    tourRef.current?.destroy();
-    tourRef.current = null;
-    setSimulated(true);
-    onWaLinked?.();
-  }
 
   useEffect(() => {
     if (health.ready) onWaLinked?.();
@@ -445,18 +432,32 @@ export function RecruiterChat({
                 <p className="qr-help">
                   {qrKind === "real"
                     ? t("scanQr")
-                    : health.bridge
+                    : qrKind === "waiting"
                       ? t("bridgeNoQr")
-                      : t("noBridge")}
+                      : health.bridge
+                        ? t("bridgeNoQr")
+                        : t("noBridge")}
                 </p>
-                {CAN_SIMULATE ? (
+                {WA_SIM_ON ? (
                   <button
                     type="button"
                     className="primary qr-simulate"
                     data-action="simulate-wa-link"
-                    onClick={simulateLink}
+                    onClick={() => {
+                      try {
+                        sessionStorage.setItem("hr-wa-simulated-link", "1");
+                      } catch {
+                        /* ignore */
+                      }
+                      tourRef.current?.destroy();
+                      tourRef.current = null;
+                      setSimulated(true);
+                      onWaLinked?.();
+                    }}
                   >
-                    {t("simulateLink")}
+                    {appLocale === "es"
+                      ? "Simular vínculo completado"
+                      : "Simulate completed link"}
                   </button>
                 ) : null}
               </div>
