@@ -11,12 +11,17 @@ import {
 } from "react";
 import { useTranslations } from "next-intl";
 import {
+  GENDER_OPTIONS,
+  isGenderOption,
   isSalaryCurrency,
   type Candidate,
+  type GenderOption,
   type SalaryCurrency,
   type Status,
 } from "@sazon/screening";
 import { SALARY_CURRENCY_OPTIONS } from "@/lib/salary-currency";
+
+const PRONOUN_SUGGESTIONS = ["ella", "él", "elle", "she/her", "he/him", "they/them"] as const;
 import {
   KanbanBoard,
   KanbanBoardCard,
@@ -129,6 +134,11 @@ function FichaBody({
   jobUnavailable,
   firstNameLabel,
   lastNameLabel,
+  pronounsLabel,
+  pronounsPlaceholder,
+  genderLabel,
+  genderNone,
+  genderOptionLabel,
   salaryLabel,
   salaryPlaceholder,
   currencyLabel,
@@ -160,6 +170,11 @@ function FichaBody({
   jobUnavailable: string;
   firstNameLabel: string;
   lastNameLabel: string;
+  pronounsLabel: string;
+  pronounsPlaceholder: string;
+  genderLabel: string;
+  genderNone: string;
+  genderOptionLabel: (value: GenderOption) => string;
   salaryLabel: string;
   salaryPlaceholder: string;
   currencyLabel: string;
@@ -172,6 +187,8 @@ function FichaBody({
   onSaveProfile: (fields: {
     firstName: string;
     lastName: string;
+    pronouns: string;
+    gender: string;
     notes: string;
     salaryExpectation: string;
     salaryCurrency: SalaryCurrency;
@@ -195,6 +212,8 @@ function FichaBody({
   })();
   const [firstName, setFirstName] = useState(partsFromName.firstName);
   const [lastName, setLastName] = useState(partsFromName.lastName);
+  const [pronouns, setPronouns] = useState(detail.profile.pronouns ?? "");
+  const [gender, setGender] = useState(detail.profile.gender ?? "");
   const [notes, setNotes] = useState(detail.profile.notes ?? "");
   const [salary, setSalary] = useState(
     detail.profile.salaryExpectation !== undefined
@@ -220,6 +239,8 @@ function FichaBody({
     })();
     setFirstName(nextParts.firstName);
     setLastName(nextParts.lastName);
+    setPronouns(detail.profile.pronouns ?? "");
+    setGender(detail.profile.gender ?? "");
     setNotes(detail.profile.notes ?? "");
     setSalary(
       detail.profile.salaryExpectation !== undefined
@@ -236,6 +257,8 @@ function FichaBody({
     onSaveProfile({
       firstName,
       lastName,
+      pronouns,
+      gender,
       notes,
       salaryExpectation: salary,
       salaryCurrency: currency,
@@ -323,6 +346,44 @@ function FichaBody({
               disabled={profileBusy}
               onChange={(event) => setLastName(event.target.value)}
             />
+          </label>
+        </div>
+        <div className="ficha-name-row">
+          <label className="settings-field">
+            <span>{pronounsLabel}</span>
+            <Input
+              name="pronouns"
+              list="ficha-pronoun-suggestions"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={pronounsPlaceholder}
+              data-field="ficha-pronouns"
+              value={pronouns}
+              disabled={profileBusy}
+              onChange={(event) => setPronouns(event.target.value)}
+            />
+            <datalist id="ficha-pronoun-suggestions">
+              {PRONOUN_SUGGESTIONS.map((item) => (
+                <option key={item} value={item} />
+              ))}
+            </datalist>
+          </label>
+          <label className="settings-field">
+            <span>{genderLabel}</span>
+            <select
+              name="gender"
+              data-field="ficha-gender"
+              value={gender}
+              disabled={profileBusy}
+              onChange={(event) => setGender(event.target.value)}
+            >
+              <option value="">{genderNone}</option>
+              {GENDER_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {genderOptionLabel(option)}
+                </option>
+              ))}
+            </select>
           </label>
         </div>
         <div className="ficha-salary-row">
@@ -695,6 +756,8 @@ export function Board() {
     fields: {
       firstName: string;
       lastName: string;
+      pronouns: string;
+      gender: string;
       notes: string;
       salaryExpectation: string;
       salaryCurrency: SalaryCurrency;
@@ -708,6 +771,8 @@ export function Board() {
         body: JSON.stringify({
           firstName: fields.firstName,
           lastName: fields.lastName,
+          pronouns: fields.pronouns.trim() === "" ? null : fields.pronouns.trim(),
+          gender: fields.gender.trim() === "" ? null : fields.gender.trim(),
           notes: fields.notes,
           salaryExpectation: fields.salaryExpectation.trim() === "" ? null : fields.salaryExpectation,
           salaryCurrency: fields.salaryCurrency,
@@ -987,6 +1052,11 @@ export function Board() {
                     jobUnavailable={t("ficha.jobUnavailable")}
                     firstNameLabel={t("ficha.firstName")}
                     lastNameLabel={t("ficha.lastName")}
+                    pronounsLabel={t("ficha.pronouns")}
+                    pronounsPlaceholder={t("ficha.pronounsPlaceholder")}
+                    genderLabel={t("ficha.gender")}
+                    genderNone={t("ficha.genderNone")}
+                    genderOptionLabel={(value) => t(`ficha.genderOptions.${value}`)}
                     salaryLabel={t("ficha.salary")}
                     salaryPlaceholder={t("ficha.salaryPlaceholder")}
                     currencyLabel={t("ficha.currency")}
@@ -1596,6 +1666,7 @@ function CandidateCard({
   onOpenFicha: (id: string) => void;
   onDragActivity: (active: boolean) => void;
 }) {
+  const t = useTranslations();
   const statusCopy = useStatusCopy();
   const payload: CardPayload = { id: candidate.id, status: candidate.status };
   const name = labelOf(candidate, unnamed);
@@ -1606,6 +1677,14 @@ function CandidateCard({
     : undefined;
   const jobTitle = job?.title?.trim() || "";
   const hasJob = Boolean(jobTitle);
+  const pronouns = candidate.profile.pronouns?.trim() || "";
+  const genderRaw = candidate.profile.gender?.trim() || "";
+  const genderLabel = genderRaw
+    ? isGenderOption(genderRaw)
+      ? t(`ficha.genderOptions.${genderRaw}`)
+      : genderRaw
+    : "";
+  const identityMeta = [pronouns, genderLabel].filter(Boolean).join(" · ");
 
   function onCardClick() {
     onOpen(candidate.id);
@@ -1659,6 +1738,11 @@ function CandidateCard({
             >
               {name}
             </KanbanBoardCardTitle>
+            {identityMeta ? (
+              <p className="card-identity-meta" data-field="card-pronouns-gender">
+                {identityMeta}
+              </p>
+            ) : null}
             <KanbanBoardCardDescription>
               {candidate.summary || candidate.channel}
             </KanbanBoardCardDescription>

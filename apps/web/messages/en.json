@@ -85,6 +85,18 @@
     "jobSaveError": "Could not link the job. Try again.",
     "firstName": "First name",
     "lastName": "Last name",
+    "pronouns": "Pronouns",
+    "pronounsPlaceholder": "Optional — she/her, he/him, they…",
+    "pronounsNone": "No pronouns",
+    "gender": "Gender",
+    "genderNone": "Not specified",
+    "genderOptions": {
+      "woman": "Woman",
+      "man": "Man",
+      "non_binary": "Non-binary",
+      "prefer_not": "Prefer not to say",
+      "other": "Other"
+    },
     "salary": "Salary expectation",
     "salaryPlaceholder": "Amount",
     "currency": "Currency",

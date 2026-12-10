@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import {
+  isGenderOption,
   isSalaryCurrency,
   isStatus,
   type Profile,
@@ -60,6 +61,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     jobId?: string | null;
     firstName?: string;
     lastName?: string;
+    pronouns?: string | null;
+    gender?: string | null;
     notes?: string;
     salaryExpectation?: number | string | null;
     salaryCurrency?: SalaryCurrency | string | null;
@@ -67,6 +70,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
 
   if ("jobId" in body && body.status === undefined
     && body.firstName === undefined && body.lastName === undefined
+    && body.pronouns === undefined && body.gender === undefined
     && body.notes === undefined && body.salaryExpectation === undefined
     && body.salaryCurrency === undefined) {
     const jobId = body.jobId === null || body.jobId === "" ? null : String(body.jobId);
@@ -83,6 +87,20 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   }
   if (body.lastName !== undefined) {
     fichaPatch.lastName = String(body.lastName);
+    hasFicha = true;
+  }
+  if (body.pronouns !== undefined) {
+    fichaPatch.pronouns = body.pronouns === null ? undefined : String(body.pronouns);
+    hasFicha = true;
+  }
+  if (body.gender !== undefined) {
+    if (body.gender === null || body.gender === "") {
+      fichaPatch.gender = undefined;
+    } else if (isGenderOption(body.gender) || String(body.gender).trim()) {
+      fichaPatch.gender = String(body.gender).trim();
+    } else {
+      return NextResponse.json({ error: "gender" }, { status: 400 });
+    }
     hasFicha = true;
   }
   if (body.notes !== undefined) {

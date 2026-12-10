@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   SITE_COUNT,
+  applyFichaFields,
   applyProfileForm,
   blankProfile,
   businessHour,
@@ -64,8 +65,10 @@ test("one message can qualify", () => {
   assert.equal(done.profile.platforms?.[0], "Glovo");
   assert.ok((done.score ?? 0) > 0);
   assert.equal(done.slots.length, 3);
-  assert.match(lastReply(done), /perfil\?t=/);
-  assert.equal((lastReply(done).replace(/https?:\/\/\S+/g, "").match(/\?/g) ?? []).length, 1);
+  // No auto profile-link / Nuria opener — recruiters send first contact manually.
+  assert.equal(/perfil\?t=|soy Nuria|I'm Nuria/i.test(lastReply(done)), false);
+  assert.match(lastReply(done), /entrevista|apartar|cuál te queda/i);
+  assert.equal((lastReply(done).match(/\?/g) ?? []).length, 1);
   assert.equal(screenOutput(lastReply(done)).ok, true);
 });
 
@@ -182,7 +185,7 @@ test("cadence seed can typo or revoke, never on a link", () => {
   const revoke = planCadence(23, "¿en que ciudad estás?", "ask", true);
   assert.equal(revoke.revoke, true);
   assert.ok(revoke.thinkMs > 500);
-  const linked = planCadence(17, "ficha aquí: https://hr.raggen.ai/perfil?t=abc", "ask", false);
+  const linked = planCadence(17, "ficha aquí: https://hr-sazon.raggen.ai/perfil?t=abc", "ask", false);
   assert.equal(linked.typo, false);
   assert.equal(linked.revoke, false);
 });
@@ -194,18 +197,53 @@ test("salt 17 on a normal ask stores a revoked draft only when the salt says so"
   assert.equal(noisy.messages.some((message) => message.revoked), true);
 });
 
+test("ficha fields update name salary notes without moving status", () => {
+  const started = person({ status: "interested" });
+  const saved = applyFichaFields(started, {
+    firstName: "María",
+    lastName: "López",
+    notes: "Prefiere remoto",
+    salaryExpectation: 25000,
+    salaryCurrency: "MXN",
+    pronouns: "ella",
+    gender: "woman",
+  }, NOW);
+  assert.equal(saved.status, "interested");
+  assert.equal(saved.profile.firstName, "María");
+  assert.equal(saved.profile.lastName, "López");
+  assert.equal(saved.profile.fullName, "María López");
+  assert.equal(saved.profile.notes, "Prefiere remoto");
+  assert.equal(saved.profile.salaryExpectation, 25000);
+  assert.equal(saved.profile.salaryCurrency, "MXN");
+  assert.equal(saved.profile.pronouns, "ella");
+  assert.equal(saved.profile.gender, "woman");
+  const cleared = applyFichaFields(saved, {
+    salaryExpectation: undefined,
+    salaryCurrency: undefined,
+    pronouns: "",
+    gender: "",
+  }, NOW);
+  assert.equal(cleared.profile.salaryExpectation, undefined);
+  assert.equal(cleared.profile.salaryCurrency, undefined);
+  assert.equal(cleared.profile.pronouns, undefined);
+  assert.equal(cleared.profile.gender, undefined);
+});
+
 test("profile form qualifies and a dead token does not", () => {
   const filled = applyProfileForm(person(), {
     firstName: "Ana",
     lastName: "Ruiz",
+    email: "ana@example.com",
     notes: "Prefiero turno de noche",
     hasLicense: true,
+    idDocumentType: "drivers_license",
     city: "Puebla",
     availability: "weekends",
     schedule: "evening",
     experienceYears: 1,
     platforms: ["Didi"],
     startDate: "2026-12-20",
+    noticePeriodDays: 7,
   }, NOW);
   assert.equal(filled.status, "hr_interview");
   assert.equal(filled.profile.city, "Puebla");
@@ -215,12 +253,15 @@ test("profile form qualifies and a dead token does not", () => {
   assert.equal(filled.profile.notes, "Prefiero turno de noche");
   const fromFull = applyProfileForm(person(), {
     fullName: "Luis Mora García",
+    email: "luis@example.com",
     hasLicense: true,
+    idDocumentType: "national_id",
     city: "Madrid",
     availability: "full-time",
     schedule: "morning",
     experienceYears: 2,
     startDate: "2026-12-15",
+    noticePeriodDays: 0,
   }, NOW);
   assert.equal(fromFull.profile.firstName, "Luis");
   assert.equal(fromFull.profile.lastName, "Mora García");

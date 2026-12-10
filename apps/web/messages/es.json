@@ -85,6 +85,18 @@
     "jobSaveError": "No se pudo vincular el job. Inténtalo de nuevo.",
     "firstName": "Nombre",
     "lastName": "Apellido",
+    "pronouns": "Pronombres",
+    "pronounsPlaceholder": "Opcional — ella, él, elle…",
+    "pronounsNone": "Sin pronombres",
+    "gender": "Género",
+    "genderNone": "Sin indicar",
+    "genderOptions": {
+      "woman": "Mujer",
+      "man": "Hombre",
+      "non_binary": "No binario",
+      "prefer_not": "Prefiero no decir",
+      "other": "Otro"
+    },
     "salary": "Expectativa salarial",
     "salaryPlaceholder": "Monto",
     "currency": "Moneda",

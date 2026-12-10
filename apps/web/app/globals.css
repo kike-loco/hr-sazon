@@ -1104,13 +1104,23 @@ button.status-chip[aria-pressed="true"] .status-chip-dot {
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 55%, transparent);
 }
 
+.card-identity-meta {
+  margin: 0.05rem 0 0;
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .card-identity-copy {
   min-width: 0;
   flex: 1;
 }
 
 /* Kanban card summary: fixed 3-line slot (clamp + min-height) */
-.card-identity-copy > p {
+.card-identity-copy > p:not(.card-identity-meta) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;

@@ -3,12 +3,10 @@ import { LOCATIONS } from "./locations.ts";
 
 export type Status =
   | "sourcing"
-  | "contacted"
   | "interested"
   | "screening"
   | "hr_interview"
   | "technical_interview"
-  | "hiring_manager"
   | "final_interview"
   | "offer"
   | "hired"
@@ -18,12 +16,10 @@ export type Status =
 /** Canonical pipeline ids in board order. */
 export const STATUSES: readonly Status[] = [
   "sourcing",
-  "contacted",
   "interested",
   "screening",
   "hr_interview",
   "technical_interview",
-  "hiring_manager",
   "final_interview",
   "offer",
   "hired",
@@ -32,6 +28,8 @@ export const STATUSES: readonly Status[] = [
 ] as const;
 
 const LEGACY_STATUS: Record<string, Status> = {
+  contacted: "interested",
+  hiring_manager: "final_interview",
   in_progress: "screening",
   needs_review: "screening",
   qualified: "hr_interview",
@@ -55,13 +53,69 @@ export type Language = "es" | "en";
 export type Emotion = "frustrated" | "rushed" | "confused" | "neutral";
 export type Availability = "full-time" | "part-time" | "weekends";
 export type DayPart = "morning" | "afternoon" | "evening" | "flexible";
+export type IdDocumentType = "drivers_license" | "national_id" | "passport";
+
+export const SALARY_CURRENCIES = ["USD", "EUR", "MXN", "ARS", "COL"] as const;
+export type SalaryCurrency = (typeof SALARY_CURRENCIES)[number];
+
+export const ID_DOCUMENT_TYPES = ["drivers_license", "national_id", "passport"] as const;
+
+/** Curated delivery platforms across AMERICAS + EU. */
+export const DELIVERY_PLATFORMS = [
+  "Glovo",
+  "Uber Eats",
+  "Rappi",
+  "Didi Food",
+  "Just Eat",
+  "Deliveroo",
+  "DoorDash",
+  "iFood",
+  "PedidosYa",
+  "Grubhub",
+  "Postmates",
+  "Stuart",
+  "Getir",
+  "Bolt Food",
+  "Menulog",
+] as const;
+
+export function isSalaryCurrency(value: unknown): value is SalaryCurrency {
+  return typeof value === "string" && (SALARY_CURRENCIES as readonly string[]).includes(value);
+}
+
+export function isIdDocumentType(value: unknown): value is IdDocumentType {
+  return typeof value === "string" && (ID_DOCUMENT_TYPES as readonly string[]).includes(value);
+}
+
+export type GenderOption = "woman" | "man" | "non_binary" | "prefer_not" | "other";
+
+export const GENDER_OPTIONS: GenderOption[] = [
+  "woman",
+  "man",
+  "non_binary",
+  "prefer_not",
+  "other",
+];
+
+export function isGenderOption(value: unknown): value is GenderOption {
+  return typeof value === "string" && (GENDER_OPTIONS as string[]).includes(value);
+}
 
 export type Profile = {
   fullName?: string;
   firstName?: string;
   lastName?: string;
+  /** Optional pronouns, e.g. ella / él / they. */
+  pronouns?: string;
+  /** Optional gender identity (structured or free-form via other). */
+  gender?: GenderOption | string;
+  email?: string;
   notes?: string;
+  /** Monthly (or stated) salary expectation amount. */
+  salaryExpectation?: number;
+  salaryCurrency?: SalaryCurrency;
   hasLicense?: boolean;
+  idDocumentType?: IdDocumentType;
   city?: string;
   country?: "MX" | "ES";
   cityInZone?: boolean;
@@ -70,6 +124,8 @@ export type Profile = {
   experienceYears?: number;
   platforms?: string[];
   startDate?: string;
+  /** Days of notice before the candidate can start. */
+  noticePeriodDays?: number;
   attempts: Record<string, number>;
   skipped?: string[];
 };
@@ -147,6 +203,8 @@ export type Candidate = {
   status: Status;
   /** Linked job posting; required from interested onward for recruiter moves. */
   jobId?: string;
+  /** Public URL to the recruiter-uploaded CV (PDF/doc). */
+  cvUrl?: string;
   profile: Profile;
   messages: StoredMessage[];
   token: string;
@@ -167,12 +225,15 @@ export type Candidate = {
 
 export const FIELDS = [
   "fullName",
+  "email",
   "hasLicense",
+  "idDocumentType",
   "city",
   "availability",
   "schedule",
   "experience",
   "startDate",
+  "noticePeriodDays",
 ] as const;
 
 const PLATFORMS: Record<string, string> = {
@@ -181,9 +242,21 @@ const PLATFORMS: Record<string, string> = {
   ubereats: "Uber Eats",
   uber: "Uber Eats",
   rappi: "Rappi",
-  didi: "Didi",
+  didi: "Didi Food",
+  "didi food": "Didi Food",
   "just eat": "Just Eat",
   justeat: "Just Eat",
+  deliveroo: "Deliveroo",
+  doordash: "DoorDash",
+  ifood: "iFood",
+  pedidosya: "PedidosYa",
+  grubhub: "Grubhub",
+  postmates: "Postmates",
+  stuart: "Stuart",
+  getir: "Getir",
+  "bolt food": "Bolt Food",
+  bolt: "Bolt Food",
+  menulog: "Menulog",
 };
 
 const FAQ: { test: RegExp; es: string; en: string }[] = [
@@ -213,7 +286,7 @@ export function blankProfile(): Profile {
   return { attempts: {} };
 }
 
-export function publicProfileUrl(token: string, origin = "https://hr.raggen.ai"): string {
+export function publicProfileUrl(token: string, origin = "https://hr-sazon.raggen.ai"): string {
   return `${origin}/perfil?t=${token}`;
 }
 
@@ -426,6 +499,7 @@ export function extractPatch(text: string, now: Date, awaiting: string): Patch {
   return patch;
 }
 
+/** Chat/WA funnel gaps (email / ID / notice live on the web form). */
 export function missingField(profile: Profile): string | null {
   const skip = new Set(profile.skipped ?? []);
   if (!skip.has("fullName") && !profile.fullName) return "fullName";
@@ -435,6 +509,16 @@ export function missingField(profile: Profile): string | null {
   if (!skip.has("schedule") && !profile.schedule) return "schedule";
   if (!skip.has("experience") && profile.experienceYears === undefined) return "experience";
   if (!skip.has("startDate") && !profile.startDate) return "startDate";
+  return null;
+}
+
+/** Public `/perfil` completeness — includes email, ID type, notice period. */
+export function missingFormField(profile: Profile): string | null {
+  const base = missingField(profile);
+  if (base) return base;
+  if (!profile.email?.trim()) return "email";
+  if (!profile.idDocumentType) return "idDocumentType";
+  if (profile.noticePeriodDays === undefined) return "noticePeriodDays";
   return null;
 }
 
@@ -501,21 +585,27 @@ function askLine(field: string, language: Language, emotion: Emotion, again: boo
   const prefix = tone(emotion, language);
   const es: Record<string, [string, string]> = {
     fullName: ["¿cómo te llamas?", "¿me dices nombre y apellido? por ejemplo, Ana Ruiz"],
+    email: ["¿cuál es tu email?", "¿me dejas un email de contacto?"],
     hasLicense: ["¿tienes licencia de conducir vigente?", "¿licencia vigente, sí o no?"],
+    idDocumentType: ["¿qué documento usas: licencia, DNI/INE o pasaporte?", "¿licencia, documento nacional o pasaporte?"],
     city: ["¿en qué ciudad estás?", "¿me dices la ciudad? por ejemplo, Puebla o Valencia"],
     availability: ["¿buscas tiempo completo, medio tiempo o fines de semana?", "¿completo, medio tiempo o fines de semana?"],
     schedule: ["¿qué horario te late, mañana, tarde, noche o flexible?", "¿mañana, tarde, noche o flexible?"],
     experience: ["¿cuántos años llevas repartiendo y en qué app?", "¿años y app? por ejemplo, 2 en Glovo. si no has repartido, dime 0"],
     startDate: ["¿cuándo podrías empezar?", "¿qué día podrías entrar? mañana o una fecha va bien"],
+    noticePeriodDays: ["¿cuántos días de preaviso tienes?", "¿preaviso en días? 0 si puedes ya"],
   };
   const en: Record<string, [string, string]> = {
     fullName: ["what's your name?", "first and last name? like Ana Ruiz"],
+    email: ["what's your email?", "can I get a contact email?"],
     hasLicense: ["do you have a current driver's license?", "license, yes or no?"],
+    idDocumentType: ["which ID: driver's license, national ID, or passport?", "license, national ID, or passport?"],
     city: ["which city are you in?", "which city? Puebla or Valencia, for example"],
     availability: ["full-time, part-time, or weekends?", "full-time, part-time, or weekends?"],
     schedule: ["morning, afternoon, evening, or flexible?", "morning, afternoon, evening, or flexible?"],
     experience: ["how many years delivering, and on which app?", "years and app? like 2 on Glovo. say 0 if none"],
     startDate: ["when could you start?", "which day? tomorrow or a date is fine"],
+    noticePeriodDays: ["how many notice days do you need?", "notice period in days? 0 if you can start now"],
   };
   const table = language === "en" ? en : es;
   const pair = table[field] ?? table.fullName;
@@ -530,7 +620,7 @@ export function compose(input: {
   first: boolean;
   slots?: string[];
 }): string {
-  const { intent, language, emotion, link, first, slots } = input;
+  const { intent, language, emotion, slots } = input;
   const es = language !== "en";
   if (intent.name === "guard") {
     return es
@@ -567,17 +657,13 @@ export function compose(input: {
   }
   if (intent.name === "schedule") {
     const when = (slots ?? []).join(", ");
-    const line = es
+    return es
       ? `va, con esto ya quedas para entrevista. te puedo apartar ${when}. ¿cuál te queda?`
       : `you're through to an interview. I can hold ${when}. which one works?`;
-    if (first && link) return `${es ? "la ficha, por si quieres corregir algo" : "the form, if you want to fix anything"}: ${link}\n${line}`;
-    return line;
   }
+  // No auto opener / profile-link preamble — recruiters trigger first contact manually.
   const question = askLine(intent.field ?? "fullName", language, emotion, intent.name === "reask");
   const bits: string[] = [];
-  if (first && link) {
-    bits.push(es ? `hola, soy Nuria, de Grupo Sazón. si prefieres, llena la ficha aquí: ${link}` : `hi, I'm Nuria at Grupo Sazón. you can fill the form here: ${link}`);
-  }
   if (intent.faq) {
     const entry = FAQ.find((item) => item.es === intent.faq);
     bits.push(es ? intent.faq : (entry?.en ?? intent.faq));
@@ -612,7 +698,7 @@ export function businessHour(now: Date, country: "MX" | "ES" = "ES"): boolean {
 }
 
 export function silenceDue(candidate: Candidate, now: Date): boolean {
-  if (candidate.status !== "screening" && candidate.status !== "contacted") return false;
+  if (candidate.status !== "screening") return false;
   const lastUser = [...candidate.messages].reverse().find((message) => message.role === "user");
   if (!lastUser) return false;
   return now.getTime() - Date.parse(lastUser.at) >= 36 * 3_600_000;
@@ -631,6 +717,10 @@ function applyPatch(profile: Profile, patch: Patch): Profile {
 
 function summaryOf(candidate: Candidate): string {
   const profile = candidate.profile;
+  const salary =
+    profile.salaryExpectation !== undefined && Number.isFinite(profile.salaryExpectation)
+      ? `${profile.salaryExpectation}${profile.salaryCurrency ? ` ${profile.salaryCurrency}` : ""}`
+      : undefined;
   const bits = [
     profile.fullName,
     profile.city,
@@ -640,6 +730,7 @@ function summaryOf(candidate: Candidate): string {
     profile.experienceYears === undefined ? undefined : `${profile.experienceYears} años`,
     profile.platforms?.join(", "),
     profile.startDate ? `empieza ${profile.startDate}` : undefined,
+    salary ? `expectativa ${salary}` : undefined,
     candidate.score === undefined ? undefined : `puntaje ${candidate.score}`,
   ].filter(Boolean);
   return bits.join(" · ");
@@ -667,7 +758,7 @@ export function runTurn(candidate: Candidate, text: string, now = new Date(), or
   next.language = detectLanguage(text);
   next.emotion = detectEmotion(text);
   if (next.status === "on_hold") next.status = "screening";
-  else if (next.status === "sourcing" || next.status === "contacted" || next.status === "interested") {
+  else if (next.status === "sourcing" || next.status === "interested") {
     next.status = "screening";
   }
 
@@ -802,25 +893,101 @@ export function runTurn(candidate: Candidate, text: string, now = new Date(), or
   return { candidate: next, cadence, trace: { steps, tools, revisions, intent: intent.name } };
 }
 
-export function applyProfileForm(candidate: Candidate, form: Partial<Profile>, now = new Date()): Candidate {
-  if (!candidate.tokenActive) return candidate;
-  const profile: Profile = { ...candidate.profile, attempts: { ...candidate.profile.attempts }, ...form };
+function mergeIdentityFields(profile: Profile, form: Partial<Profile>): Profile {
+  const next: Profile = { ...profile, attempts: { ...profile.attempts } };
   if (form.firstName !== undefined || form.lastName !== undefined) {
-    const firstName = (form.firstName ?? profile.firstName ?? "").trim();
-    const lastName = (form.lastName ?? profile.lastName ?? "").trim();
-    profile.firstName = firstName || undefined;
-    profile.lastName = lastName || undefined;
-    const composed = composeFullName(profile.firstName, profile.lastName);
-    if (composed) profile.fullName = composed;
-  } else if (typeof form.fullName === "string" && form.fullName.trim()) {
-    profile.fullName = form.fullName.trim();
-    const parts = splitFullName(profile.fullName);
-    if (!profile.firstName && parts.firstName) profile.firstName = parts.firstName;
-    if (!profile.lastName && parts.lastName) profile.lastName = parts.lastName;
+    const firstName = (form.firstName ?? next.firstName ?? "").trim();
+    const lastName = (form.lastName ?? next.lastName ?? "").trim();
+    next.firstName = firstName || undefined;
+    next.lastName = lastName || undefined;
+    const composed = composeFullName(next.firstName, next.lastName);
+    if (composed) next.fullName = composed;
+    else if (!firstName && !lastName) next.fullName = undefined;
+  } else if (typeof form.fullName === "string") {
+    const trimmed = form.fullName.trim();
+    next.fullName = trimmed || undefined;
+    const parts = splitFullName(trimmed);
+    next.firstName = parts.firstName;
+    next.lastName = parts.lastName;
   }
   if (typeof form.notes === "string") {
-    profile.notes = form.notes.trim();
+    next.notes = form.notes.trim() || undefined;
   }
+  if (typeof form.email === "string") {
+    next.email = form.email.trim() || undefined;
+  }
+  if ("idDocumentType" in form) {
+    next.idDocumentType = isIdDocumentType(form.idDocumentType) ? form.idDocumentType : undefined;
+  }
+  if ("noticePeriodDays" in form) {
+    if (form.noticePeriodDays === undefined || form.noticePeriodDays === null) {
+      next.noticePeriodDays = undefined;
+    } else {
+      const days = Number(form.noticePeriodDays);
+      next.noticePeriodDays = Number.isFinite(days) && days >= 0 ? Math.round(days) : undefined;
+    }
+  }
+  if (Array.isArray(form.platforms)) {
+    const allowed = new Set(DELIVERY_PLATFORMS.map((p) => p.toLowerCase()));
+    next.platforms = form.platforms
+      .map((item) => String(item).trim())
+      .filter(Boolean)
+      .map((item) => {
+        const key = fold(item);
+        return PLATFORMS[key] ?? (allowed.has(item.toLowerCase()) ? item : item);
+      });
+  }
+  if ("salaryExpectation" in form) {
+    if (form.salaryExpectation === undefined) {
+      next.salaryExpectation = undefined;
+    } else {
+      const amount = Number(form.salaryExpectation);
+      next.salaryExpectation = Number.isFinite(amount) && amount >= 0 ? amount : undefined;
+    }
+  }
+  if ("salaryCurrency" in form) {
+    next.salaryCurrency = isSalaryCurrency(form.salaryCurrency) ? form.salaryCurrency : undefined;
+  }
+  if ("pronouns" in form) {
+    if (typeof form.pronouns === "string") {
+      next.pronouns = form.pronouns.trim() || undefined;
+    } else if (form.pronouns === undefined || form.pronouns === null) {
+      next.pronouns = undefined;
+    }
+  }
+  if ("gender" in form) {
+    if (form.gender === undefined || form.gender === null || form.gender === "") {
+      next.gender = undefined;
+    } else if (isGenderOption(form.gender)) {
+      next.gender = form.gender;
+    } else if (typeof form.gender === "string" && form.gender.trim()) {
+      next.gender = form.gender.trim();
+    } else {
+      next.gender = undefined;
+    }
+  }
+  return next;
+}
+
+/**
+ * Recruiter ficha edits: identity, salary expectation, notes.
+ * Does not advance/reject the pipeline (unlike the public profile form).
+ */
+export function applyFichaFields(candidate: Candidate, form: Partial<Profile>, now = new Date()): Candidate {
+  const profile = mergeIdentityFields(candidate.profile, form);
+  const next = { ...candidate, profile, updatedAt: now.toISOString() };
+  next.summary = summaryOf(next);
+  return next;
+}
+
+export function applyProfileForm(candidate: Candidate, form: Partial<Profile>, now = new Date()): Candidate {
+  if (!candidate.tokenActive) return candidate;
+  const base: Profile = {
+    ...candidate.profile,
+    ...form,
+    attempts: { ...candidate.profile.attempts },
+  };
+  const profile = mergeIdentityFields(base, form);
   if (form.city) {
     const zone = matchZone(form.city);
     profile.city = zone?.city ?? form.city;
@@ -834,7 +1001,7 @@ export function applyProfileForm(candidate: Candidate, form: Partial<Profile>, n
   } else if (profile.city && profile.cityInZone === false) {
     next.status = "rejected";
     next.reason = "out_of_zone";
-  } else if (!missingField(profile) && profile.hasLicense && profile.cityInZone) {
+  } else if (!missingFormField(profile) && profile.hasLicense && profile.cityInZone) {
     next.score = scoreProfile(profile, now);
     next.slots = offerSlots(now);
     next.status = "hr_interview";
