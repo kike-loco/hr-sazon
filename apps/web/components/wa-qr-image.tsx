@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { DummyQr } from "@/components/dummy-qr";
-import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
 
 type Kind = "real" | "waiting" | "dummy";
 
 const POLL_MS = 1500;
+/** Inlined so prod builds with NEXT_PUBLIC_ALLOW_WA_SIMULATE=0 never ship DummyQr. */
+const WA_SIM_ON = process.env.NEXT_PUBLIC_ALLOW_WA_SIMULATE === "1";
 
 /**
  * Always prefers a live Baileys PNG / data-URL for the signed-in recruiter.
@@ -26,7 +27,7 @@ export function WaQrImage({
   const t = useTranslations("a11y");
   const [src, setSrc] = useState(dataUrl && tryReal ? dataUrl : "");
   const [kind, setKind] = useState<Kind>(
-    dataUrl && tryReal ? "real" : tryReal ? "waiting" : ALLOW_WA_SIMULATE ? "dummy" : "waiting",
+    dataUrl && tryReal ? "real" : tryReal ? "waiting" : WA_SIM_ON ? "dummy" : "waiting",
   );
 
   useEffect(() => {
@@ -43,7 +44,7 @@ export function WaQrImage({
   useEffect(() => {
     if (!tryReal) {
       setSrc("");
-      setKind(ALLOW_WA_SIMULATE ? "dummy" : "waiting");
+      setKind(WA_SIM_ON ? "dummy" : "waiting");
       return;
     }
 
@@ -76,7 +77,7 @@ export function WaQrImage({
           }
         }
         if (response.status === 401) {
-          setKind(ALLOW_WA_SIMULATE ? "dummy" : "waiting");
+          setKind(WA_SIM_ON ? "dummy" : "waiting");
           return;
         }
         if (response.status === 204) {
@@ -109,7 +110,7 @@ export function WaQrImage({
     );
   }
 
-  if (kind === "dummy" && ALLOW_WA_SIMULATE) {
+  if (kind === "dummy" && WA_SIM_ON) {
     return <DummyQr size={280} />;
   }
 
