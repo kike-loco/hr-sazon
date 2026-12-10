@@ -133,7 +133,7 @@ test("moving to screening without a job is rejected", async ({ page, request }) 
   await expect(page.locator('[data-status="sourcing"]').getByRole("button", { name: /\+34600777888/ })).toBeVisible();
 });
 
-test("discard asks for a reason, invite creates a phone, and whatsapp inbound answers", async ({ page, request }) => {
+test("discard asks for a reason, invite creates a phone, and whatsapp inbound records without auto-reply", async ({ page, request }) => {
   await login(page);
   await page.goto("/chat?instant=1");
   const box = page.locator('[data-field="message"]');
@@ -167,7 +167,10 @@ test("discard asks for a reason, invite creates a phone, and whatsapp inbound an
   });
   expect(inbound.ok()).toBeTruthy();
   const body = await inbound.json();
-  expect(body.reply.length).toBeGreaterThan(0);
+  // WhatsApp inbound is human-driven: store the user text, never auto-reply.
+  expect(body.reply).toBe("");
+  await page.goto("/candidatos");
+  await expect(page.getByRole("button", { name: /\+34600000000/ })).toBeVisible();
 });
 
 test("login is only the mark and Google, and the QR tour cannot be skipped", async ({ page }) => {

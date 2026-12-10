@@ -24,9 +24,22 @@ export function normalizePhoneDigits(raw: string): string {
   return digits;
 }
 
+/** WhatsApp multi-device LIDs look like long numeric ids (not E.164 country phones). */
+export function isLikelyWaLid(raw: string | undefined): boolean {
+  const digits = String(raw ?? "").replace(/\D/g, "");
+  if (digits.length < 14) return false;
+  // Known product country prefixes are shorter when normalized (MX 13, ES 11, US 11).
+  if (digits.startsWith("521") && digits.length === 13) return false;
+  if (digits.startsWith("52") && digits.length === 12) return false;
+  if (digits.startsWith("34") && digits.length === 11) return false;
+  if (digits.startsWith("1") && digits.length === 11) return false;
+  return digits.length >= 14;
+}
+
 /** Canonical E.164-ish (+digits) for storage, or "" if invalid. */
 export function normalizePhone(raw: string): string {
   const digits = normalizePhoneDigits(raw);
+  if (!digits || isLikelyWaLid(digits)) return "";
   if (digits.length < 8 || digits.length > 15) return "";
   return `+${digits}`;
 }

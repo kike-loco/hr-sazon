@@ -27,6 +27,7 @@ import {
   readChatLocale,
   writeChatLocale,
 } from "@/lib/chat-quick-replies";
+import { isLikelyWaLid } from "@/lib/phone";
 import type { Prefill } from "@/lib/prefills";
 import { enterPanel, leavePanel } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -50,7 +51,10 @@ const CHAT_FLAGS: { locale: ChatLocale; flag: string; label: string }[] = [
 ];
 
 function labelOf(candidate: Candidate, unnamed: string): string {
-  return candidate.profile.fullName || candidate.phone || unnamed;
+  if (candidate.profile.fullName) return candidate.profile.fullName;
+  const phone = candidate.phone?.trim();
+  if (phone && !isLikelyWaLid(phone)) return phone;
+  return unnamed;
 }
 
 function messageId(message: Candidate["messages"][number] & { key: string }) {

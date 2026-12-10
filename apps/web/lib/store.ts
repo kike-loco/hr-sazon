@@ -20,7 +20,7 @@ import { buildDemoCandidates } from "./demo-candidates";
 import { dgraphConfigured, dgraphFetch } from "./dgraph";
 import { isJobAssignable } from "./jobs";
 import { getJob, markJobFilled } from "./jobs-store";
-import { normalizePhone, phonesMatch } from "./phone";
+import { isLikelyWaLid, normalizePhone, phonesMatch } from "./phone";
 import { statusRequiresJob } from "./status";
 
 export type Owner = { recruiterId: string; organizationId: string; invitedBy?: InvitedBy };
@@ -370,6 +370,46 @@ export async function speak(id: string | undefined, text: string, channel: "web"
   }
   await save(next);
   return next;
+}
+
+/** Inbound WhatsApp from a candidate: store the user message only — no agent auto-reply. */
+export async function receiveWhatsAppMessage(
+  phone: string,
+  text: string,
+  owner: Owner,
+): Promise<Candidate> {
+  const body = text.trim();
+  if (isLikelyWaLid(phone)) {
+    throw new Error("phone");
+  }
+  const normalized = phone.trim() ? normalizePhone(phone) : "";
+  if (!normalized) {
+    throw new Error("phone");
+  }
+  const all = await readAll();
+  const existing = all.find((item) => phonesMatch(item.phone, normalized));
+  const candidate = existing ?? (await createCandidate("whatsapp", normalized, owner));
+  claim(candidate, owner);
+  candidate.channel = "whatsapp";
+  candidate.phone = normalized;
+  if (body) {
+    candidate.messages.push({
+      role: "user",
+      body,
+      at: new Date().toISOString(),
+    });
+  }
+  candidate.updatedAt = new Date().toISOString();
+  await save(candidate);
+  // Drop accidental LID ghost cards for this recruiter (e.g. +508… from @lid).
+  if (all.some((item) => item.recruiterId === owner.recruiterId && isLikelyWaLid(item.phone))) {
+    await writeAll(
+      (await readAll()).filter(
+        (item) => item.recruiterId !== owner.recruiterId || !isLikelyWaLid(item.phone),
+      ),
+    );
+  }
+  return candidate;
 }
 
 export type MoveCandidateResult =

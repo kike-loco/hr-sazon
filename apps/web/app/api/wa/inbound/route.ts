@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ORGANIZATION_ID } from "@/lib/auth";
-import { speak } from "@/lib/store";
+import { receiveWhatsAppMessage } from "@/lib/store";
 
 export async function POST(request: Request) {
   const expected = process.env.WHATSAPP_BRIDGE_TOKEN ?? "";
@@ -12,20 +12,23 @@ export async function POST(request: Request) {
   if (!body.recruiterId?.trim()) return NextResponse.json({ error: "recruiterId" }, { status: 400 });
 
   const recruiterId = body.recruiterId.trim();
-  const candidate = await speak(undefined, body.text, "whatsapp", body.from, {
-    recruiterId,
-    organizationId: ORGANIZATION_ID,
-  });
+  let candidate;
+  try {
+    candidate = await receiveWhatsAppMessage(body.from, body.text, {
+      recruiterId,
+      organizationId: ORGANIZATION_ID,
+    });
+  } catch {
+    return NextResponse.json({ error: "phone" }, { status: 400 });
+  }
 
   if (candidate.recruiterId && candidate.recruiterId !== recruiterId) {
     return NextResponse.json({ reply: "", status: candidate.status });
   }
 
-  const last = [...candidate.messages].reverse().find((message) => message.role === "assistant" && !message.revoked);
-  const revoked = [...candidate.messages].reverse().find((message) => message.revoked);
+  // No auto-reply on WhatsApp — recruiters write from the board chat.
   return NextResponse.json({
-    reply: last?.body ?? "",
-    revoke: revoked?.body,
+    reply: "",
     status: candidate.status,
   });
 }

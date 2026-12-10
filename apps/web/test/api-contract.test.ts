@@ -196,4 +196,9 @@ test("phone normalize: MX/ES/US compose + match", async () => {
   assert.equal(phonesMatch("+525512345678", "+5215512345678"), true);
   assert.equal(phonesMatch("+34600111222", "34600111222"), true);
   assert.equal(phonesMatch("+34600111222", "+14155550100"), false);
+
+  const { isLikelyWaLid } = await import("../lib/phone.ts");
+  assert.equal(isLikelyWaLid("+50839578255488"), true);
+  assert.equal(isLikelyWaLid("+5215546900690"), false);
+  assert.equal(normalizePhone("+50839578255488"), "");
 });

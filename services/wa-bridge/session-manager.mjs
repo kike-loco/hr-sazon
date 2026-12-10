@@ -67,6 +67,8 @@ export class SessionManager {
       starting: false,
       qr: null,
       phone: null,
+      /** @type {Map<string, string>} LID digits → PN digits */
+      lidToPn: new Map(),
       chats: new Map(),
       restartTimer: null,
       generation: 0,
@@ -94,6 +96,34 @@ export class SessionManager {
     } catch {
       /* ignore */
     }
+  }
+
+  rememberLidMapping(session, lid, pn) {
+    if (!session.lidToPn) session.lidToPn = new Map();
+    const lidDigits = normalizeDigits(String(lid ?? "").split("@")[0]);
+    const pnDigits = normalizeDigits(String(pn ?? "").split("@")[0]);
+    if (!lidDigits || !pnDigits || lidDigits === pnDigits) return;
+    session.lidToPn.set(lidDigits, pnDigits);
+  }
+
+  /** Prefer real phone digits over WhatsApp LID ids. */
+  resolveInboundPhone(session, message) {
+    if (!session.lidToPn) session.lidToPn = new Map();
+    const remote = String(message?.key?.remoteJid ?? "");
+    const senderPn = message?.key?.senderPn;
+    if (senderPn) {
+      const pn = normalizeDigits(String(senderPn).split("@")[0]);
+      if (remote.endsWith("@lid") && pn) this.rememberLidMapping(session, remote, pn);
+      return pn;
+    }
+    if (remote.endsWith("@s.whatsapp.net")) {
+      return normalizeDigits(remote.split("@")[0]);
+    }
+    if (remote.endsWith("@lid")) {
+      const lidDigits = normalizeDigits(remote.split("@")[0]);
+      return session.lidToPn.get(lidDigits) || "";
+    }
+    return normalizeDigits(remote.split("@")[0]);
   }
 
   remember(session, jid, text, fromMe, name) {
@@ -200,6 +230,7 @@ export class SessionManager {
       const checked = await session.socket.onWhatsApp(digits);
       console.log("onWhatsApp", recruiterId, digits, JSON.stringify(checked));
       const hit = Array.isArray(checked) ? checked.find((item) => item?.exists) : null;
+      if (hit?.lid && hit?.jid) this.rememberLidMapping(session, hit.lid, hit.jid);
       // Prefer LID when WhatsApp returns one — PN @s.whatsapp.net often fails assertSessions on multi-device.
       if (hit?.lid) target = hit.lid;
       else if (hit?.jid) target = hit.jid;
@@ -309,25 +340,21 @@ export class SessionManager {
         if (isStale()) return;
         for (const message of event.messages) {
           const text = message.message?.conversation || message.message?.extendedTextMessage?.text;
-          this.remember(session, message.key.remoteJid, text, message.key.fromMe, message.pushName);
+          const phone = this.resolveInboundPhone(session, message);
+          this.remember(session, phone ? `${phone}@s.whatsapp.net` : message.key.remoteJid, text, message.key.fromMe, message.pushName);
         }
         if (event.type !== "notify" || !this.hooks.onInbound) return;
         for (const message of event.messages) {
           if (message.key.fromMe) continue;
           const text = message.message?.conversation || message.message?.extendedTextMessage?.text;
-          const from = normalizeDigits(message.key.remoteJid?.split("@")[0] ?? "");
-          if (!text || !from) continue;
+          const from = this.resolveInboundPhone(session, message);
+          if (!text || !from) {
+            if (text) console.warn("inbound skipped (no phone for LID)", recruiterId, message.key?.remoteJid);
+            continue;
+          }
           try {
-            const body = await this.hooks.onInbound(recruiterId, from, String(text));
-            if (isStale() || session.socket !== socket) return;
-            if (body?.revoke) {
-              await socket.sendMessage(`${from}@s.whatsapp.net`, { text: body.revoke });
-            }
-            if (body?.reply) {
-              await socket.sendPresenceUpdate("composing", `${from}@s.whatsapp.net`);
-              await socket.sendMessage(`${from}@s.whatsapp.net`, { text: body.reply });
-              await socket.sendPresenceUpdate("paused", `${from}@s.whatsapp.net`);
-            }
+            // Record only — never auto-reply on WhatsApp (recruiters write manually).
+            await this.hooks.onInbound(recruiterId, from, String(text));
           } catch (error) {
             console.error("inbound failed", recruiterId, error);
           }

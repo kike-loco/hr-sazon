@@ -98,6 +98,25 @@ test("sessions are isolated for QR and send", async () => {
   assert.equal(inbound.length, 1);
   assert.equal(inbound[0].recruiterId, "recA");
   assert.equal(inbound[0].from, "521333333333");
+
+  // LID remoteJid must resolve via senderPn — never treat LID digits as a phone.
+  factory.sockets.get("recA").ev.emit("messages.upsert", {
+    type: "notify",
+    messages: [
+      {
+        key: {
+          remoteJid: "50839578255488@lid",
+          fromMe: false,
+          senderPn: "5215546900690@s.whatsapp.net",
+        },
+        message: { conversation: "hola lid" },
+        pushName: "LidUser",
+      },
+    ],
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(inbound.length, 2);
+  assert.equal(inbound[1].from, "5215546900690");
 });
 
 test("HTTP requires bearer and scopes by session id", async () => {
