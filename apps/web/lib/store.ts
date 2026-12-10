@@ -19,7 +19,7 @@ import { bridgeSend } from "./bridge";
 import { buildDemoCandidates } from "./demo-candidates";
 import { dgraphConfigured, dgraphFetch } from "./dgraph";
 import { isJobAssignable } from "./jobs";
-import { getJob, markJobFilled } from "./jobs-store";
+import { getJob } from "./jobs-store";
 import { isLikelyWaLid, normalizePhone, phonesMatch } from "./phone";
 import { statusRequiresJob } from "./status";
 
@@ -463,9 +463,8 @@ export async function moveCandidate(id: string, status: Status, manualReason?: s
     updatedAt: new Date().toISOString(),
   };
   await save(next);
-  if (status === "hired" && next.jobId?.trim()) {
-    await markJobFilled(next.jobId.trim());
-  }
+  // Keep the job open after hire so the same posting can still be assigned to
+  // other candidates. Recruiters mark roles filled/closed manually on /jobs.
   return { ok: true, candidate: next };
 }
 

@@ -7,7 +7,7 @@
     "prebuild": "node --experimental-strip-types ../../services/agent/src/export-graph.ts",
     "build": "next build",
     "start": "next start -p 3010",
-    "test:contracts": "node --experimental-strip-types --test test/api-contract.test.ts"
+    "test:contracts": "node --experimental-strip-types --test test/api-contract.test.ts test/jobs.test.ts"
   },
   "dependencies": {
     "@dagrejs/dagre": "^1.1.8",

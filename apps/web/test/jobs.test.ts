@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  hydrateJob,
+  hydrateJobs,
+  isJobAssignable,
+  normalizeJobStatus,
+} from "../lib/jobs.ts";
+
+test("normalizeJobStatus defaults missing/invalid to open", () => {
+  assert.equal(normalizeJobStatus(undefined), "open");
+  assert.equal(normalizeJobStatus("nope"), "open");
+  assert.equal(normalizeJobStatus("filled"), "filled");
+});
+
+test("isJobAssignable treats missing status as open", () => {
+  assert.equal(isJobAssignable({ status: "open" }), true);
+  assert.equal(isJobAssignable({ status: undefined }), true);
+  assert.equal(isJobAssignable({}), true);
+  assert.equal(isJobAssignable({ status: "filled" }), false);
+  assert.equal(isJobAssignable({ status: "closed" }), false);
+  assert.equal(isJobAssignable({ status: "on_hold" }), false);
+});
+
+test("hydrateJobs keeps open rows assignable for ficha picker", () => {
+  const jobs = hydrateJobs([
+    {
+      id: "a",
+      title: "Driver MX",
+      jdUrl: "https://example.com/jd",
+      contact: "hr@example.com",
+      location: "CDMX",
+      employmentType: "",
+      notes: "",
+      updatedAt: "2026-12-09T13:45:55.444Z",
+      status: "open",
+    },
+    {
+      id: "b",
+      title: "Filled role",
+      jdUrl: "https://example.com/jd2",
+      contact: "hr@example.com",
+      location: "",
+      employmentType: "",
+      notes: "",
+      updatedAt: "2026-12-09T13:46:46.889Z",
+      status: "filled",
+    },
+    {
+      id: "c",
+      title: "Legacy role",
+      jdUrl: "https://example.com/jd3",
+      contact: "hr@example.com",
+      location: "",
+      employmentType: "",
+      notes: "",
+      updatedAt: "2026-12-09T13:52:42.039Z",
+    },
+  ]);
+  assert.equal(jobs.length, 3);
+  assert.deepEqual(
+    jobs.filter(isJobAssignable).map((job) => job.id).sort(),
+    ["a", "c"],
+  );
+  assert.equal(hydrateJob({ not: "a job" }), null);
+  assert.deepEqual(hydrateJobs(null), []);
+});

@@ -69,7 +69,7 @@ import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { JobCombobox } from "@/components/job-combobox";
 import { celebrateHire } from "@/lib/confetti-hire";
 import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
-import type { Job } from "@/lib/jobs";
+import { hydrateJobs, type Job } from "@/lib/jobs";
 import {
   BOARD_COLUMNS,
   candidateHasJob,
@@ -540,8 +540,8 @@ export function Board() {
     try {
       const response = await fetch("/api/jobs");
       if (!response.ok) return;
-      const body = (await response.json()) as { jobs?: Job[] };
-      setJobs(Array.isArray(body.jobs) ? body.jobs : []);
+      const body = (await response.json()) as { jobs?: unknown };
+      setJobs(hydrateJobs(body.jobs));
     } catch {
       /* keep prior list */
     }

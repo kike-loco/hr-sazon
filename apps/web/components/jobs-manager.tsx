@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Stage } from "@/components/stage";
-import type { Job } from "@/lib/jobs";
+import { hydrateJobs, type Job } from "@/lib/jobs";
 
 function JobsSkeleton() {
   return (
@@ -49,8 +49,8 @@ export function JobsManager() {
         setPhase("error");
         return;
       }
-      const body = (await response.json()) as { jobs?: Job[] };
-      setJobs(Array.isArray(body.jobs) ? body.jobs : []);
+      const body = (await response.json()) as { jobs?: unknown };
+      setJobs(hydrateJobs(body.jobs));
       setPhase("ready");
     } catch {
       setPhase("error");
