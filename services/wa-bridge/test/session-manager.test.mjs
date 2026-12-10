@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { EventEmitter } from "node:events";
+import { test, after } from "node:test";
+import { SessionManager } from "../session-manager.mjs";
+import { createBridgeServer } from "../server.mjs";
+import { normalizeDigits, safeSessionId } from "../normalize-phone.mjs";
+
+test("normalizeDigits applies Mexico 521 mobile prefix", () => {
+  assert.equal(normalizeDigits("+52 55 1234 5678"), "5215512345678");
+  assert.equal(normalizeDigits("5215512345678"), "5215512345678");
+});
+
+test("safeSessionId rejects unsafe ids", () => {
+  assert.equal(safeSessionId("user_abc-1"), "user_abc-1");
+  assert.equal(safeSessionId("../etc"), null);
+  assert.equal(safeSessionId("ab"), null);
+});
+
+function mockSocketFactory() {
+  /** @type {Map<string, EventEmitter & { sendMessage: Function, user?: any }>} */
+  const sockets = new Map();
+  return {
+    sockets,
+    async createSocket({ recruiterId }) {
+      const ev = new EventEmitter();
+      const socket = Object.assign(ev, {
+        ev,
+        user: null,
+        async sendMessage(jid, content) {
+          return { key: { id: `msg-${recruiterId}-${jid}`, remoteJid: jid }, content };
+        },
+        async sendPresenceUpdate() {},
+        async end() {},
+      });
+      sockets.set(recruiterId, socket);
+      // Defer until after SessionManager attaches listeners.
+      setTimeout(() => {
+        ev.emit("connection.update", { qr: `qr-for-${recruiterId}` });
+      }, 0);
+      return { socket };
+    },
+  };
+}
+
+test("sessions are isolated for QR and send", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wa-sess-"));
+  after(() => rmSync(root, { recursive: true, force: true }));
+  const factory = mockSocketFactory();
+  const inbound = [];
+  const manager = new SessionManager({
+    authRoot: root,
+    maxSessions: 5,
+    hooks: {
+      createSocket: factory.createSocket,
+      onInbound: async (recruiterId, from, text) => {
+        inbound.push({ recruiterId, from, text });
+        return { reply: `echo:${text}` };
+      },
+    },
+  });
+
+  manager.ensure("recA");
+  manager.ensure("recB");
+  await new Promise((r) => setTimeout(r, 20));
+
+  const qrA = await manager.qrJson("recA");
+  const qrB = await manager.qrJson("recB");
+  assert.equal(qrA.qr, true);
+  assert.equal(qrB.qr, true);
+  assert.notEqual(qrA.dataUrl, qrB.dataUrl);
+
+  factory.sockets.get("recA").ev.emit("connection.update", { connection: "open" });
+  factory.sockets.get("recA").user = { id: "521111111111:0" };
+  assert.equal(manager.status("recA").ready, true);
+  assert.equal(manager.status("recB").ready, false);
+
+  const sent = await manager.send("recA", "521222222222", "hola");
+  assert.equal(sent.ok, true);
+
+  await assert.rejects(() => manager.send("recB", "521222222222", "hola"), (err) => err.code === "not_ready");
+
+  factory.sockets.get("recA").ev.emit("messages.upsert", {
+    type: "notify",
+    messages: [
+      {
+        key: { remoteJid: "521333333333@s.whatsapp.net", fromMe: false },
+        message: { conversation: "candidato" },
+        pushName: "Candi",
+      },
+    ],
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(inbound.length, 1);
+  assert.equal(inbound[0].recruiterId, "recA");
+  assert.equal(inbound[0].from, "521333333333");
+});
+
+test("HTTP requires bearer and scopes by session id", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wa-http-"));
+  after(() => rmSync(root, { recursive: true, force: true }));
+  const factory = mockSocketFactory();
+  const manager = new SessionManager({
+    authRoot: root,
+    hooks: { createSocket: factory.createSocket },
+  });
+  const server = createBridgeServer({ manager, token: "secret", port: 0, host: "127.0.0.1" });
+  after(() => new Promise((resolve) => server.close(resolve)));
+  await new Promise((resolve) => server.once("listening", resolve));
+  const { port } = server.address();
+
+  const live = await fetch(`http://127.0.0.1:${port}/live`);
+  assert.equal(live.status, 200);
+
+  const denied = await fetch(`http://127.0.0.1:${port}/health`);
+  assert.equal(denied.status, 401);
+
+  const health = await fetch(`http://127.0.0.1:${port}/health`, {
+    headers: { authorization: "Bearer secret" },
+  });
+  assert.equal(health.status, 200);
+
+  const status = await fetch(`http://127.0.0.1:${port}/sessions/alice/status`, {
+    headers: { authorization: "Bearer secret" },
+  });
+  assert.equal(status.status, 200);
+  await new Promise((r) => setTimeout(r, 20));
+  const qr = await fetch(`http://127.0.0.1:${port}/sessions/alice/qr`, {
+    headers: { authorization: "Bearer secret" },
+  });
+  assert.equal(qr.status, 200);
+  assert.equal(qr.headers.get("content-type"), "image/png");
+
+  const badId = await fetch(`http://127.0.0.1:${port}/sessions/ab/status`, {
+    headers: { authorization: "Bearer secret" },
+  });
+  assert.equal(badId.status, 400);
+});
+
+test("logout clears only one session auth dir readiness", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wa-out-"));
+  after(() => rmSync(root, { recursive: true, force: true }));
+  const factory = mockSocketFactory();
+  const manager = new SessionManager({
+    authRoot: root,
+    hooks: { createSocket: factory.createSocket },
+  });
+  manager.ensure("keep");
+  manager.ensure("drop");
+  await new Promise((r) => setTimeout(r, 20));
+  factory.sockets.get("keep").ev.emit("connection.update", { connection: "open" });
+  factory.sockets.get("drop").ev.emit("connection.update", { connection: "open" });
+  assert.equal(manager.status("keep").ready, true);
+  assert.equal(manager.status("drop").ready, true);
+  await manager.logout("drop");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(manager.status("keep").ready, true);
+  assert.equal(manager.status("drop").ready, false);
+});

@@ -4,13 +4,13 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { DummyQr } from "@/components/dummy-qr";
 
-type Kind = "real" | "dummy";
+type Kind = "real" | "waiting" | "dummy";
 
 const POLL_MS = 2000;
 
 /**
- * Always paints a visible QR surface for `#wa-qr` / driver.js.
- * Prefers a live bridge PNG; falls back to a dummy SVG immediately.
+ * Prefers a live bridge PNG for the signed-in recruiter session.
+ * Shows a waiting surface while the bridge generates QR; dummy only if bridge is unavailable.
  */
 export function WaQrImage({
   tryReal,
@@ -21,7 +21,7 @@ export function WaQrImage({
 }) {
   const t = useTranslations("a11y");
   const [src, setSrc] = useState("");
-  const [kind, setKind] = useState<Kind>("dummy");
+  const [kind, setKind] = useState<Kind>(tryReal ? "waiting" : "dummy");
 
   useEffect(() => {
     onKind?.(kind);
@@ -45,6 +45,7 @@ export function WaQrImage({
     }
 
     async function pull() {
+      setKind("waiting");
       while (!stop) {
         const response = await fetch("/api/wa/qr", { credentials: "same-origin", cache: "no-store" });
         const type = response.headers.get("content-type") ?? "";
@@ -63,12 +64,16 @@ export function WaQrImage({
           setKind("dummy");
           return;
         }
-        setKind("dummy");
+        if (response.status === 204) {
+          setKind("waiting");
+          await new Promise((resolve) => window.setTimeout(resolve, POLL_MS));
+          continue;
+        }
+        setKind("waiting");
         await new Promise((resolve) => window.setTimeout(resolve, POLL_MS));
       }
     }
 
-    setKind("dummy");
     setSrc("");
     void pull();
     return () => {
@@ -87,6 +92,28 @@ export function WaQrImage({
         width={280}
         height={280}
       />
+    );
+  }
+
+  if (kind === "waiting") {
+    return (
+      <div
+        data-qr-surface="waiting"
+        style={{
+          width: 280,
+          height: 280,
+          display: "grid",
+          placeItems: "center",
+          background: "var(--surface-2, #111827)",
+          color: "var(--muted, #9ca3af)",
+          borderRadius: 12,
+          fontSize: 14,
+          textAlign: "center",
+          padding: 16,
+        }}
+      >
+        Generando QR…
+      </div>
     );
   }
 

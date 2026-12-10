@@ -18,6 +18,7 @@ export default defineConfig({
       NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099",
       NEXT_PUBLIC_FIREBASE_PROJECT_ID: "hr-challenge-hr",
       WHATSAPP_BRIDGE_URL: "http://127.0.0.1:18088",
+      WHATSAPP_BRIDGE_TOKEN: "local-wa-bridge",
       E2E_WA_MOCK_PORT: "18088",
       NEXT_PUBLIC_ALLOW_WA_SIMULATE: "1",
     },

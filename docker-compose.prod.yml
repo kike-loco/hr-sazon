@@ -31,9 +31,12 @@ services:
       FIREBASE_AUTH_EMULATOR_HOST: ""
 
   wa:
+    # Docker-network only in prod (no host publish of Baileys bridge).
+    ports: !reset []
     environment:
       FIREBASE_AUTH_EMULATOR_HOST: ""
       WEB_INBOUND_URL: http://web:3010/api/wa/inbound
+      WA_MAX_SESSIONS: ${WA_MAX_SESSIONS:-20}
 
   api:
     environment:

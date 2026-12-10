@@ -2,8 +2,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import {
+  applyFichaFields,
   applyProfileForm,
   blankProfile,
+  composeFullName,
   normalizeStatus,
   runTurn,
   silenceDue,
@@ -13,8 +15,11 @@ import {
   type Status,
 } from "@sazon/screening";
 import { ORGANIZATION_ID } from "./auth";
+import { bridgeSend } from "./bridge";
 import { buildDemoCandidates } from "./demo-candidates";
 import { dgraphConfigured, dgraphFetch } from "./dgraph";
+import { isJobAssignable } from "./jobs";
+import { getJob, markJobFilled } from "./jobs-store";
 import { statusRequiresJob } from "./status";
 
 export type Owner = { recruiterId: string; organizationId: string; invitedBy?: InvitedBy };
@@ -125,19 +130,9 @@ function normalizePhone(raw: string): string {
   return `+${digits}`;
 }
 
-async function sendWhatsApp(phone: string, text: string): Promise<boolean> {
-  const url = process.env.WHATSAPP_BRIDGE_URL;
-  if (!url) return false;
-  const token = process.env.WHATSAPP_BRIDGE_TOKEN ?? "";
-  const response = await fetch(`${url.replace(/\/$/, "")}/send`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ to: phone, text }),
-  }).catch(() => null);
-  return Boolean(response?.ok);
+async function sendWhatsApp(phone: string, text: string, recruiterId?: string): Promise<boolean> {
+  if (!recruiterId) return false;
+  return bridgeSend(recruiterId, phone, text);
 }
 
 export async function flushInvites(): Promise<void> {
@@ -146,17 +141,18 @@ export async function flushInvites(): Promise<void> {
   for (const candidate of candidates) {
     if (candidate.invitePending && candidate.phone) {
       const text = [...candidate.messages].reverse().find((message) => message.role === "assistant" && !message.revoked)?.body;
-      if (text && await sendWhatsApp(candidate.phone, text)) {
+      const ownerId = candidate.recruiterId;
+      if (text && ownerId && await sendWhatsApp(candidate.phone, text, ownerId)) {
         candidate.invitePending = false;
         candidate.updatedAt = new Date().toISOString();
         changed = true;
       }
     }
     const queued = candidate.waOutbox ?? [];
-    if (!queued.length || !candidate.phone) continue;
+    if (!queued.length || !candidate.phone || !candidate.recruiterId) continue;
     const rest: string[] = [];
     for (const text of queued) {
-      if (await sendWhatsApp(candidate.phone, text)) {
+      if (await sendWhatsApp(candidate.phone, text, candidate.recruiterId)) {
         candidate.messages.push({ role: "assistant", body: text, at: new Date().toISOString() });
         changed = true;
       } else {
@@ -181,13 +177,30 @@ export async function messageOnWhatsApp(
   const candidate = await getCandidate(id);
   if (!candidate) return { error: "missing" };
   if (!candidate.phone) return { error: "phone" };
-  const sent = await sendWhatsApp(candidate.phone, body);
+  const sent = await sendWhatsApp(candidate.phone, body, candidate.recruiterId);
   const now = new Date().toISOString();
   if (sent) candidate.messages.push({ role: "assistant", body, at: now });
   else candidate.waOutbox = [...(candidate.waOutbox ?? []), body];
   candidate.updatedAt = now;
   await save(candidate);
   return { candidate, sent, pending: !sent };
+}
+
+/** Drop seeded / auto openers so every thread starts empty until a recruiter writes. */
+function stripAutoOpeners(candidate: Candidate): boolean {
+  const before = candidate.messages.length;
+  candidate.messages = candidate.messages.filter((message) => {
+    if (message.role !== "assistant") return true;
+    const body = message.body.toLowerCase();
+    return !(
+      body.includes("soy nuria")
+      || body.includes("i'm nuria")
+      || body.includes("i’m nuria")
+      || body.startsWith("hola, soy nuria")
+      || body.startsWith("hi, i'm nuria")
+    );
+  });
+  return candidate.messages.length !== before;
 }
 
 async function ensureLocalDemoCandidates(recruiterId: string): Promise<void> {
@@ -199,19 +212,25 @@ async function ensureLocalDemoCandidates(recruiterId: string): Promise<void> {
   const demos = buildDemoCandidates(recruiterId);
   const existingIds = new Set(all.map((candidate) => candidate.id));
   const missing = demos.filter((demo) => !existingIds.has(demo.id));
-  if (!missing.length) {
-    // Re-home demos created for another recruiter onto the current session.
-    let changed = false;
-    for (const candidate of all) {
-      if (!candidate.id.startsWith("demo-") || candidate.recruiterId === recruiterId) continue;
+  let changed = false;
+  for (const candidate of all) {
+    if (stripAutoOpeners(candidate)) changed = true;
+    // Demos keep empty threads — clear any leftover seed openers entirely.
+    if (candidate.id.startsWith("demo-") && candidate.messages.length) {
+      candidate.messages = [];
+      changed = true;
+    }
+    if (candidate.id.startsWith("demo-") && candidate.recruiterId !== recruiterId) {
       candidate.recruiterId = recruiterId;
       candidate.organizationId = ORGANIZATION_ID;
       changed = true;
     }
-    if (changed) await writeAll(all);
+  }
+  if (missing.length) {
+    await writeAll([...all, ...missing]);
     return;
   }
-  await writeAll([...all, ...missing]);
+  if (changed) await writeAll(all);
 }
 
 export async function listCandidates(recruiterId: string): Promise<Candidate[]> {
@@ -223,14 +242,26 @@ export async function listCandidates(recruiterId: string): Promise<Candidate[]> 
 }
 
 export async function inviteCandidate(phone: string, by: InvitedBy): Promise<{ candidate: Candidate; sent: boolean } | undefined> {
-  const normalized = normalizePhone(phone);
-  if (!normalized) return undefined;
+  const trimmed = phone.trim();
+  const normalized = trimmed ? normalizePhone(trimmed) : undefined;
+  if (trimmed && !normalized) return undefined;
+  if (!normalized) {
+    const candidate = await createCandidate("web", undefined, {
+      recruiterId: by.uid,
+      organizationId: ORGANIZATION_ID,
+      invitedBy: by,
+    });
+    candidate.status = "sourcing";
+    candidate.updatedAt = new Date().toISOString();
+    await save(candidate);
+    return { candidate, sent: false };
+  }
   const existing = (await readAll()).find((item) => item.phone === normalized);
   const candidate = existing ?? (await createCandidate("whatsapp", normalized));
   // No auto opener: recruiters start the thread; invite only places the person on the board.
   candidate.channel = "whatsapp";
   candidate.phone = normalized;
-  if (candidate.status === "sourcing" || !existing) candidate.status = "contacted";
+  if (!existing) candidate.status = "sourcing";
   candidate.invitedBy = by;
   candidate.recruiterId = by.uid;
   candidate.organizationId = ORGANIZATION_ID;
@@ -259,7 +290,7 @@ export async function createCandidate(channel: "web" | "whatsapp", phone?: strin
     channel,
     phone,
     language: "es",
-    status: channel === "whatsapp" ? "contacted" : "screening",
+    status: channel === "whatsapp" ? "sourcing" : "screening",
     profile: blankProfile(),
     messages: [],
     token: randomBytes(16).toString("hex"),
@@ -274,6 +305,43 @@ export async function createCandidate(channel: "web" | "whatsapp", phone?: strin
     createdAt: now,
     updatedAt: now,
   };
+  await save(candidate);
+  return candidate;
+}
+
+export type ManualCreateInput = {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone?: string;
+};
+
+/** Recruiter creates a sourcing candidate without requiring WhatsApp. */
+export async function createManualCandidate(
+  input: ManualCreateInput,
+  by: InvitedBy,
+): Promise<Candidate | undefined> {
+  const firstName = input.firstName.trim();
+  const lastName = input.lastName.trim();
+  const email = input.email.trim();
+  if (!firstName || !lastName || !email) return undefined;
+  const phone = input.phone?.trim() ? normalizePhone(input.phone) : undefined;
+  if (input.phone?.trim() && !phone) return undefined;
+  const candidate = await createCandidate(phone ? "whatsapp" : "web", phone, {
+    recruiterId: by.uid,
+    organizationId: ORGANIZATION_ID,
+    invitedBy: by,
+  });
+  candidate.status = "sourcing";
+  candidate.profile = {
+    ...candidate.profile,
+    firstName,
+    lastName,
+    fullName: composeFullName(firstName, lastName),
+    email,
+  };
+  candidate.summary = candidate.profile.fullName ?? "";
+  candidate.updatedAt = new Date().toISOString();
   await save(candidate);
   return candidate;
 }
@@ -323,23 +391,38 @@ export async function moveCandidate(id: string, status: Status, manualReason?: s
     updatedAt: new Date().toISOString(),
   };
   await save(next);
+  if (status === "hired" && next.jobId?.trim()) {
+    await markJobFilled(next.jobId.trim());
+  }
   return { ok: true, candidate: next };
 }
+
+export type AssignJobResult =
+  | { ok: true; candidate: Candidate }
+  | { ok: false; error: "missing" | "job_unavailable" };
 
 export async function assignCandidateJob(
   id: string,
   jobId: string | null,
-): Promise<Candidate | undefined> {
+): Promise<AssignJobResult> {
   const candidate = await getCandidate(id);
-  if (!candidate) return undefined;
+  if (!candidate) return { ok: false, error: "missing" };
+  const trimmed = jobId?.trim() ?? "";
+  if (trimmed) {
+    const job = await getJob(trimmed);
+    if (!job || !isJobAssignable(job)) {
+      // Allow keeping the same already-linked job even if it became filled.
+      if (candidate.jobId !== trimmed) return { ok: false, error: "job_unavailable" };
+    }
+  }
   const next: Candidate = {
     ...candidate,
     updatedAt: new Date().toISOString(),
   };
-  if (jobId?.trim()) next.jobId = jobId.trim();
+  if (trimmed) next.jobId = trimmed;
   else delete next.jobId;
   await save(next);
-  return next;
+  return { ok: true, candidate: next };
 }
 
 export async function saveForm(token: string, profile: Partial<Profile>): Promise<Candidate | "dead" | undefined> {
@@ -349,6 +432,40 @@ export async function saveForm(token: string, profile: Partial<Profile>): Promis
   const next = applyProfileForm(candidate, profile, new Date());
   await save(next);
   return next;
+}
+
+export type UpdateFichaResult =
+  | { ok: true; candidate: Candidate }
+  | { ok: false; error: "missing" };
+
+/** Recruiter-owned ficha fields (name, salary, notes) without pipeline side effects. */
+export async function updateCandidateFicha(
+  id: string,
+  form: Partial<Profile>,
+): Promise<UpdateFichaResult> {
+  const candidate = await getCandidate(id);
+  if (!candidate) return { ok: false, error: "missing" };
+  const next = applyFichaFields(candidate, form, new Date());
+  await save(next);
+  return { ok: true, candidate: next };
+}
+
+/** Attach or replace a recruiter-uploaded CV URL on the candidate. */
+export async function updateCandidateCv(
+  id: string,
+  cvUrl: string,
+): Promise<UpdateFichaResult> {
+  const candidate = await getCandidate(id);
+  if (!candidate) return { ok: false, error: "missing" };
+  const trimmed = cvUrl.trim();
+  if (!trimmed) return { ok: false, error: "missing" };
+  const next: Candidate = {
+    ...candidate,
+    cvUrl: trimmed,
+    updatedAt: new Date().toISOString(),
+  };
+  await save(next);
+  return { ok: true, candidate: next };
 }
 
 export async function sweep(now = new Date()): Promise<number> {

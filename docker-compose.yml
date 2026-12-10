@@ -1,3 +1,5 @@
+name: Sazon-HR
+
 networks:
   hr:
     driver: bridge
@@ -6,11 +8,15 @@ x-dgraph-acl-env: &dgraph-acl-env
   DGRAPH_URL: http://dgraph:8080
   DGRAPH_GROOT_PASSWORD: ${DGRAPH_GROOT_PASSWORD:-password}
   DGRAPH_WEB_PASSWORD: ${DGRAPH_WEB_PASSWORD:-hr-web-local}
-  DGRAPH_MASTRA_PASSWORD: ${DGRAPH_MASTRA_PASSWORD:-hr-mastra-local}
+  DGRAPH_LANGGRAPH_PASSWORD: ${DGRAPH_LANGGRAPH_PASSWORD:-${DGRAPH_MASTRA_PASSWORD:-hr-mastra-local}}
+  DGRAPH_MASTRA_PASSWORD: ${DGRAPH_LANGGRAPH_PASSWORD:-${DGRAPH_MASTRA_PASSWORD:-hr-mastra-local}}
   DGRAPH_WA_PASSWORD: ${DGRAPH_WA_PASSWORD:-hr-wa-local}
 
 services:
+  # Local only: `docker compose --profile dev up`
   auth:
+    profiles: ["dev"]
+    container_name: sazon-hr-auth
     build:
       context: ./services/auth-emulator
     ports:
@@ -33,6 +39,7 @@ services:
 
   # Coordinator required by Dgraph Alpha; not a product service.
   dgraph-zero:
+    container_name: sazon-hr-dgraph-zero
     image: dgraph/dgraph:v24.1.0
     command: dgraph zero --my=dgraph-zero:5080 --bindall
     volumes:
@@ -41,6 +48,7 @@ services:
     mem_limit: 256m
 
   dgraph:
+    container_name: sazon-hr-dgraph
     image: dgraph/dgraph:v24.1.0
     # v24 superflags: --acl / --security (ACL is Enterprise; see docs/acl.md)
     command:
@@ -53,9 +61,8 @@ services:
       - whitelist=0.0.0.0/0
       - --acl
       - secret-file=/dgraph/acl_secret
-    ports:
-      - "127.0.0.1:8080:8080"
-      - "127.0.0.1:9080:9080"
+    # No host ports: 8080/9080 collide with raggen-dgraph on oracle-a1.
+    # Reach Alpha only via Docker DNS `dgraph:8080` on the hr network.
     volumes:
       - dgraph_alpha:/dgraph
       - ./deploy/dgraph/acl_secret:/dgraph/acl_secret:ro
@@ -66,6 +73,7 @@ services:
 
   # One-shot: schema + ACL groups/users (hr-web, hr-mastra, hr-wa).
   dgraph-acl-init:
+    container_name: sazon-hr-dgraph-acl-init
     build:
       context: ./services/dgraph-acl-init
     environment:
@@ -76,7 +84,8 @@ services:
     restart: "on-failure"
     mem_limit: 128m
 
-  mastra:
+  langgraph:
+    container_name: sazon-hr-langgraph
     build:
       context: .
       dockerfile: services/agent/Dockerfile
@@ -84,18 +93,15 @@ services:
       PORT: "4111"
       DGRAPH_URL: http://dgraph:8080
       DGRAPH_USER: hr-mastra
-      DGRAPH_PASSWORD: ${DGRAPH_MASTRA_PASSWORD:-hr-mastra-local}
+      DGRAPH_PASSWORD: ${DGRAPH_LANGGRAPH_PASSWORD:-${DGRAPH_MASTRA_PASSWORD:-hr-mastra-local}}
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-hr-challenge-hr}
-      FIREBASE_AUTH_EMULATOR_HOST: auth:9099
-    ports:
-      - "127.0.0.1:4111:4111"
+      FIREBASE_AUTH_EMULATOR_HOST: ${FIREBASE_AUTH_EMULATOR_HOST:-}
+    # No host bind: 4111 is used by litiger-mastra on oracle-a1.
     depends_on:
       dgraph-acl-init:
         condition: service_completed_successfully
-      auth:
-        condition: service_started
     networks: [hr]
-    mem_limit: 192m
+    mem_limit: 256m
     healthcheck:
       test:
         [
@@ -109,7 +115,44 @@ services:
       retries: 8
       start_period: 10s
 
+  api:
+    container_name: sazon-hr-api
+    build:
+      context: ./services/api
+    # API stays on Docker network; Next rewrites via PYTHON_API_URL.
+    environment:
+      PORT: "8020"
+      SESSION_SECRET: ${SESSION_SECRET:-sazon-session}
+      STORE_PATH: /data/store.json
+      DGRAPH_URL: http://dgraph:8080
+      DGRAPH_USER: hr-web
+      DGRAPH_PASSWORD: ${DGRAPH_WEB_PASSWORD:-hr-web-local}
+      AGENT_URL: http://langgraph:4111
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://127.0.0.1:3010}
+    volumes:
+      - api_store:/data
+    depends_on:
+      dgraph-acl-init:
+        condition: service_completed_successfully
+      langgraph:
+        condition: service_started
+    networks: [hr]
+    mem_limit: 192m
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8020/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 10s
+
   web:
+    container_name: Sazon-HR
     build:
       context: .
       dockerfile: apps/web/Dockerfile
@@ -126,26 +169,27 @@ services:
       DGRAPH_URL: http://dgraph:8080
       DGRAPH_USER: hr-web
       DGRAPH_PASSWORD: ${DGRAPH_WEB_PASSWORD:-hr-web-local}
-      AGENT_URL: http://mastra:4111
-      MASTRA_URL: http://mastra:4111
+      AGENT_URL: http://langgraph:4111
+      MASTRA_URL: http://langgraph:4111
+      PYTHON_API_URL: http://api:8020
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://127.0.0.1:3010}
       SESSION_SECRET: ${SESSION_SECRET:-sazon-session}
       WHATSAPP_BRIDGE_TOKEN: ${WHATSAPP_BRIDGE_TOKEN:-local-wa-bridge}
       WHATSAPP_BRIDGE_URL: http://wa:8080
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-hr-challenge-hr}
-      # Server-side verification reaches Auth via Docker DNS.
-      FIREBASE_AUTH_EMULATOR_HOST: auth:9099
+      # Set FIREBASE_AUTH_EMULATOR_HOST only with --profile dev (auth service).
+      FIREBASE_AUTH_EMULATOR_HOST: ${FIREBASE_AUTH_EMULATOR_HOST:-}
       NEXT_PUBLIC_FIREBASE_API_KEY: ${NEXT_PUBLIC_FIREBASE_API_KEY:-}
       NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:-}
       NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-hr-challenge-hr}
       NEXT_PUBLIC_FIREBASE_APP_ID: ${NEXT_PUBLIC_FIREBASE_APP_ID:-}
-      NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: ${NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST:-127.0.0.1:9099}
+      NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: ${NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST:-}
     depends_on:
       dgraph-acl-init:
         condition: service_completed_successfully
-      mastra:
+      langgraph:
         condition: service_started
-      auth:
+      api:
         condition: service_started
       wa:
         condition: service_started
@@ -154,6 +198,7 @@ services:
 
   # Live WhatsApp Web session (Baileys). Reuses shared Auth + bridge token with web.
   wa:
+    container_name: sazon-hr-wa
     build:
       context: ./services/wa-bridge
     ports:
@@ -163,16 +208,15 @@ services:
       PORT: "8080"
       WEB_INBOUND_URL: http://web:3010/api/wa/inbound
       WHATSAPP_BRIDGE_TOKEN: ${WHATSAPP_BRIDGE_TOKEN:-local-wa-bridge}
+      WA_MAX_SESSIONS: ${WA_MAX_SESSIONS:-20}
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-hr-challenge-hr}
-      FIREBASE_AUTH_EMULATOR_HOST: auth:9099
+      FIREBASE_AUTH_EMULATOR_HOST: ${FIREBASE_AUTH_EMULATOR_HOST:-}
       DGRAPH_URL: http://dgraph:8080
       DGRAPH_USER: hr-wa
       DGRAPH_PASSWORD: ${DGRAPH_WA_PASSWORD:-hr-wa-local}
     volumes:
       - wa_auth:/data/wa-auth
     depends_on:
-      auth:
-        condition: service_started
       dgraph-acl-init:
         condition: service_completed_successfully
     networks: [hr]
@@ -183,7 +227,7 @@ services:
           "CMD",
           "node",
           "-e",
-          "fetch('http://127.0.0.1:8080/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+          "fetch('http://127.0.0.1:8080/live').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
       interval: 15s
       timeout: 5s
@@ -194,3 +238,4 @@ volumes:
   wa_auth:
   dgraph_zero:
   dgraph_alpha:
+  api_store:

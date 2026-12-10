@@ -76,7 +76,24 @@ test("chat qualifies, drag moves the card, and a bad token stays shut", async ({
   await expect(page.locator("aside.side")).toBeVisible();
   await expect(page.locator('[data-action="view-ficha"]').first()).toBeVisible();
   await page.locator('[data-action="view-ficha"]').first().click();
-  await page.locator('.moves [data-status="rejected"]').click();
+  await expect(page.locator(".dialog-candidate .moves")).toHaveCount(0);
+  await expect(page.locator(".dialog-candidate button.status-chip")).toHaveCount(0);
+  await page.locator('[data-action="close-ficha"]').click();
+
+  const screeningCard = page
+    .locator('[data-status="screening"]')
+    .getByRole("button", { name: /Ana Ruiz/ });
+  await page.waitForTimeout(300);
+  const rejectSource = await screeningCard.boundingBox();
+  const rejectTarget = await page
+    .locator('[data-status="outcomes"] [data-status="rejected"]')
+    .boundingBox();
+  if (!rejectSource || !rejectTarget) throw new Error("drag boxes");
+  await page.mouse.move(rejectSource.x + rejectSource.width / 2, rejectSource.y + rejectSource.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rejectSource.x + rejectSource.width / 2 + 12, rejectSource.y + 8, { steps: 4 });
+  await page.mouse.move(rejectTarget.x + rejectTarget.width / 2, rejectTarget.y + 80, { steps: 18 });
+  await page.mouse.up();
   await page.locator('[data-field="discard-reason"]').fill("fuera de perfil");
   await page.locator('[data-action="confirm-discard"]').click();
   await expect(page.locator('[data-status="outcomes"] [data-status="rejected"]').getByRole("button", { name: /Ana Ruiz/ })).toBeVisible();
@@ -112,7 +129,7 @@ test("moving to screening without a job is rejected", async ({ page, request }) 
   await page.mouse.move(source.x + source.width / 2 + 12, source.y + 8, { steps: 4 });
   await page.mouse.move(target.x + target.width / 2, target.y + 110, { steps: 18 });
   await page.mouse.up();
-  await expect(page.locator('[data-status="contacted"]').getByRole("button", { name: /\+34600777888/ })).toBeVisible();
+  await expect(page.locator('[data-status="sourcing"]').getByRole("button", { name: /\+34600777888/ })).toBeVisible();
 });
 
 test("discard asks for a reason, invite creates a phone, and whatsapp inbound answers", async ({ page, request }) => {
@@ -137,8 +154,14 @@ test("discard asks for a reason, invite creates a phone, and whatsapp inbound an
   await page.locator('[data-action="send-invite"]').click();
   await expect(page.getByRole("button", { name: /\+34600111222/ })).toBeVisible();
 
-  const inbound = await request.post("/api/wa/inbound", {
+  const inboundDenied = await request.post("/api/wa/inbound", {
     data: { from: "+34600000000", text: "hola, soy Marta Díaz" },
+  });
+  expect(inboundDenied.status()).toBe(401);
+
+  const inbound = await request.post("/api/wa/inbound", {
+    headers: { Authorization: `Bearer ${process.env.WHATSAPP_BRIDGE_TOKEN ?? "local-wa-bridge"}` },
+    data: { from: "+34600000000", text: "hola, soy Marta Díaz", recruiterId: "e2e" },
   });
   expect(inbound.ok()).toBeTruthy();
   const body = await inbound.json();

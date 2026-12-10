@@ -6,22 +6,59 @@ const png = Buffer.from(
 );
 
 const port = Number(process.env.E2E_WA_MOCK_PORT ?? 18088);
+const token = process.env.WHATSAPP_BRIDGE_TOKEN ?? "local-wa-bridge";
+
+function authorized(req) {
+  return req.headers.authorization === `Bearer ${token}`;
+}
 
 const server = createServer((req, res) => {
-  const path = req.url?.split("?")[0];
-  if (path === "/health") {
+  const path = req.url?.split("?")[0] ?? "";
+
+  if (path === "/live") {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ready: false }));
+    res.end(JSON.stringify({ ok: true }));
     return;
   }
-  if (path === "/qr") {
+
+  if (!authorized(req)) {
+    res.writeHead(401, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "auth" }));
+    return;
+  }
+
+  if (path === "/health") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true, sessions: [] }));
+    return;
+  }
+
+  const match = path.match(/^\/sessions\/([^/]+)(?:\/(status|qr|conversations|send))?$/);
+  if (!match) {
+    res.writeHead(404);
+    res.end();
+    return;
+  }
+
+  const action = match[2] ?? "status";
+  if (action === "status") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ready: false, pairing: "needed", phone: null }));
+    return;
+  }
+  if (action === "qr") {
     res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
     res.end(png);
     return;
   }
-  if (path === "/conversations") {
+  if (action === "conversations") {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ chats: [] }));
+    res.end(JSON.stringify({ ready: false, chats: [] }));
+    return;
+  }
+  if (action === "send" && req.method === "POST") {
+    res.writeHead(503, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ready: false }));
     return;
   }
   res.writeHead(404);

@@ -1,0 +1,269 @@
+import { mkdirSync, existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import makeWASocket, { DisconnectReason, fetchLatestBaileysVersion, useMultiFileAuthState } from "@whiskeysockets/baileys";
+import pino from "pino";
+import QRCode from "qrcode";
+import { normalizeDigits, toJid } from "./normalize-phone.mjs";
+
+/**
+ * @typedef {object} SessionHooks
+ * @property {(recruiterId: string, from: string, text: string) => Promise<{ reply?: string, revoke?: string }>} [onInbound]
+ * @property {(opts: { authDir: string, recruiterId: string }) => Promise<{ socket: any, version?: number[] }>} [createSocket]
+ */
+
+export class SessionManager {
+  /**
+   * @param {object} opts
+   * @param {string} opts.authRoot
+   * @param {number} [opts.maxSessions]
+   * @param {SessionHooks} [opts.hooks]
+   */
+  constructor({ authRoot, maxSessions = 20, hooks = {} }) {
+    this.authRoot = authRoot;
+    this.maxSessions = maxSessions;
+    this.hooks = hooks;
+    /** @type {Map<string, any>} */
+    this.sessions = new Map();
+    mkdirSync(authRoot, { recursive: true });
+  }
+
+  sessionDir(recruiterId) {
+    return join(this.authRoot, recruiterId);
+  }
+
+  list() {
+    return [...this.sessions.entries()].map(([id, session]) => ({
+      id,
+      ready: session.ready,
+      pairing: session.ready ? "connected" : session.qr ? "needed" : session.starting ? "connecting" : "idle",
+      phone: session.phone ?? null,
+    }));
+  }
+
+  status(recruiterId) {
+    const session = this.sessions.get(recruiterId);
+    if (!session) {
+      return { ready: false, pairing: "idle", phone: null };
+    }
+    return {
+      ready: session.ready,
+      pairing: session.ready ? "connected" : session.qr ? "needed" : session.starting ? "connecting" : "idle",
+      phone: session.phone ?? null,
+    };
+  }
+
+  ensure(recruiterId) {
+    let session = this.sessions.get(recruiterId);
+    if (session) return session;
+    if (this.sessions.size >= this.maxSessions) {
+      const error = new Error("max_sessions");
+      error.code = "max_sessions";
+      throw error;
+    }
+    session = {
+      id: recruiterId,
+      socket: null,
+      ready: false,
+      starting: false,
+      qr: null,
+      phone: null,
+      chats: new Map(),
+      restartTimer: null,
+    };
+    this.sessions.set(recruiterId, session);
+    void this.start(recruiterId);
+    return session;
+  }
+
+  remember(session, jid, text, fromMe, name) {
+    if (!jid || jid.endsWith("@g.us") || !text) return;
+    const id = jid.split("@")[0];
+    const row = session.chats.get(id) ?? { id, name: name || id, messages: [] };
+    if (name) row.name = name;
+    row.messages.push({ fromMe: Boolean(fromMe), text: String(text), at: new Date().toISOString() });
+    if (row.messages.length > 80) row.messages.shift();
+    session.chats.set(id, row);
+  }
+
+  conversations(recruiterId) {
+    const session = this.ensure(recruiterId);
+    return [...session.chats.values()].map((row) => ({
+      id: row.id,
+      name: row.name,
+      last: row.messages.at(-1)?.text ?? "",
+      messages: row.messages,
+    }));
+  }
+
+  async qrPng(recruiterId) {
+    const session = this.ensure(recruiterId);
+    if (session.ready) return { status: 204, body: null };
+    if (session.qr) {
+      const png = await QRCode.toBuffer(session.qr, { type: "png", margin: 1, width: 360 });
+      return { status: 200, body: png };
+    }
+    const file = join(this.sessionDir(recruiterId), "qr.png");
+    if (existsSync(file)) {
+      return { status: 200, body: readFileSync(file) };
+    }
+    return { status: 404, body: null };
+  }
+
+  async qrJson(recruiterId) {
+    const session = this.ensure(recruiterId);
+    const status = this.status(recruiterId);
+    let dataUrl = null;
+    if (session.qr && !session.ready) {
+      dataUrl = await QRCode.toDataURL(session.qr, { margin: 1, width: 360 });
+    }
+    return { ...status, qr: Boolean(session.qr && !session.ready), dataUrl };
+  }
+
+  clearAuth(recruiterId) {
+    const dir = this.sessionDir(recruiterId);
+    mkdirSync(dir, { recursive: true });
+    for (const name of readdirSync(dir)) {
+      rmSync(join(dir, name), { recursive: true, force: true });
+    }
+  }
+
+  async logout(recruiterId) {
+    const session = this.sessions.get(recruiterId);
+    if (session?.restartTimer) clearTimeout(session.restartTimer);
+    try {
+      await session?.socket?.end?.(undefined);
+    } catch {
+      /* ignore */
+    }
+    this.clearAuth(recruiterId);
+    if (session) {
+      session.socket = null;
+      session.ready = false;
+      session.starting = false;
+      session.qr = null;
+      session.phone = null;
+      session.chats.clear();
+    } else {
+      this.ensure(recruiterId);
+    }
+    const live = this.sessions.get(recruiterId);
+    if (live) void this.start(recruiterId);
+    return this.status(recruiterId);
+  }
+
+  async send(recruiterId, to, text) {
+    const session = this.ensure(recruiterId);
+    if (!session.ready || !session.socket) {
+      const error = new Error("not_ready");
+      error.code = "not_ready";
+      throw error;
+    }
+    const jid = toJid(to);
+    const body = String(text ?? "").trim();
+    if (!jid || !body) {
+      const error = new Error("bad_request");
+      error.code = "bad_request";
+      throw error;
+    }
+    const result = await session.socket.sendMessage(jid, { text: body });
+    this.remember(session, jid, body, true);
+    return { ok: true, id: result?.key?.id ?? null, sent: true };
+  }
+
+  async start(recruiterId) {
+    const session = this.ensure(recruiterId);
+    if (session.starting) return;
+    session.starting = true;
+    session.ready = false;
+    const authDir = this.sessionDir(recruiterId);
+    mkdirSync(authDir, { recursive: true });
+
+    try {
+      if (this.hooks.createSocket) {
+        const created = await this.hooks.createSocket({ authDir, recruiterId });
+        session.socket = created.socket;
+      } else {
+        const { state, saveCreds } = await useMultiFileAuthState(authDir);
+        const { version } = await fetchLatestBaileysVersion();
+        session.socket = makeWASocket({
+          version,
+          auth: state,
+          logger: pino({ level: process.env.LOG_LEVEL ?? "warn" }),
+          printQRInTerminal: false,
+          syncFullHistory: false,
+          markOnlineOnConnect: false,
+        });
+        session.socket.ev.on("creds.update", saveCreds);
+      }
+
+      const socket = session.socket;
+      socket.ev.on("connection.update", async (update) => {
+        if (update.qr) {
+          session.qr = update.qr;
+          session.ready = false;
+          session.starting = false;
+          try {
+            await QRCode.toFile(join(authDir, "qr.png"), update.qr, { margin: 1, width: 360 });
+          } catch (error) {
+            console.error("qr write failed", recruiterId, error);
+          }
+          console.log("wa qr", recruiterId);
+        }
+        if (update.connection === "open") {
+          session.ready = true;
+          session.starting = false;
+          session.qr = null;
+          session.phone = socket.user?.id?.split(":")[0] ?? socket.user?.id ?? null;
+          console.log("wa open", recruiterId, session.phone ?? "");
+        }
+        if (update.connection === "close") {
+          session.ready = false;
+          session.starting = false;
+          const code = update.lastDisconnect?.error?.output?.statusCode;
+          console.log("wa closed", recruiterId, code ?? "unknown");
+          if (code === DisconnectReason.loggedOut) {
+            session.qr = null;
+            this.clearAuth(recruiterId);
+            session.restartTimer = setTimeout(() => {
+              void this.start(recruiterId);
+            }, 1500);
+            return;
+          }
+          session.restartTimer = setTimeout(() => {
+            void this.start(recruiterId);
+          }, 2000);
+        }
+      });
+
+      socket.ev.on("messages.upsert", async (event) => {
+        for (const message of event.messages) {
+          const text = message.message?.conversation || message.message?.extendedTextMessage?.text;
+          this.remember(session, message.key.remoteJid, text, message.key.fromMe, message.pushName);
+        }
+        if (event.type !== "notify" || !this.hooks.onInbound) return;
+        for (const message of event.messages) {
+          if (message.key.fromMe) continue;
+          const text = message.message?.conversation || message.message?.extendedTextMessage?.text;
+          const from = normalizeDigits(message.key.remoteJid?.split("@")[0] ?? "");
+          if (!text || !from) continue;
+          try {
+            const body = await this.hooks.onInbound(recruiterId, from, String(text));
+            if (body?.revoke) {
+              await socket.sendMessage(`${from}@s.whatsapp.net`, { text: body.revoke });
+            }
+            if (body?.reply) {
+              await socket.sendPresenceUpdate("composing", `${from}@s.whatsapp.net`);
+              await socket.sendMessage(`${from}@s.whatsapp.net`, { text: body.reply });
+              await socket.sendPresenceUpdate("paused", `${from}@s.whatsapp.net`);
+            }
+          } catch (error) {
+            console.error("inbound failed", recruiterId, error);
+          }
+        }
+      });
+    } catch (error) {
+      session.starting = false;
+      console.error("start failed", recruiterId, error);
+    }
+  }
+}
