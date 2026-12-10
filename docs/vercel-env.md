@@ -44,6 +44,7 @@ Auth emulator vars are set only on **Development**. Production/Preview leave the
 - `PYTHON_API_URL`
 - `WHATSAPP_BRIDGE_URL`
 - `WEB_INBOUND_URL`
+- `WA_MAX_SESSIONS` (Baileys bridge concurrent sessions; default `20`)
 - `FIREBASE_PROJECT_ID`
 - `FIREBASE_AUTH_EMULATOR_HOST` (Development only)
 - `NEXT_PUBLIC_FIREBASE_API_KEY`
