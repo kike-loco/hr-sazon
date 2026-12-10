@@ -951,13 +951,16 @@ button.status-chip[aria-pressed="true"] .status-chip-dot {
   position: relative;
   z-index: 70;
   isolation: isolate;
+  flex-shrink: 0;
   background: color-mix(in oklab, var(--muted) 55%, var(--popover, var(--background)));
 }
 
 .dialog-candidate .ficha-stage {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
 }
 
 .ficha-head {
@@ -1917,6 +1920,9 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
 }
 
 .dialog-candidate {
+  display: flex;
+  flex-direction: column;
+  height: min(84vh, 40rem);
   max-height: min(84vh, 40rem);
   max-width: min(36rem, calc(100% - 2rem));
   overflow: hidden;
@@ -1926,42 +1932,28 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  max-height: min(60vh, 26rem);
   max-width: 100%;
-  overflow: auto;
-}
-
-.dialog-candidate-body::after {
-  content: "";
-  pointer-events: none;
-  position: sticky;
-  display: block;
-  float: right;
-  clear: both;
-  margin-top: -2.5rem;
-  height: 2.5rem;
-  width: 100%;
-  opacity: 0;
-  transition: opacity 160ms var(--ease-out, ease);
-  background: linear-gradient(to bottom, transparent, var(--card, var(--background)));
-}
-
-.dialog-candidate-body[data-fade-bottom="true"]::after {
-  opacity: 1;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .dialog-candidate-scroll-fade {
   position: relative;
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
   min-height: 0;
-  max-height: min(60vh, 26rem);
   max-width: 100%;
   overflow: hidden;
 }
 
 .dialog-candidate-scroll-fade > .dialog-candidate-body {
-  max-height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
   height: 100%;
+  max-height: none;
 }
 
 .dialog-candidate-scroll-fade::after {

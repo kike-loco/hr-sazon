@@ -392,6 +392,7 @@ export function RecruiterChat({
                         id={selected.id}
                         name={selected.profile.fullName}
                         phone={selected.phone}
+                        gender={selected.profile.gender}
                         size="sm"
                         className="side-chat-avatar"
                       />

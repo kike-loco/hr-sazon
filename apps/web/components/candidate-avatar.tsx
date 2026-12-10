@@ -22,20 +22,27 @@ export function CandidateAvatar({
   id,
   name,
   phone,
+  gender,
   size = "default",
   className,
 }: {
   id: string;
   name?: string;
   phone?: string;
+  gender?: string;
   size?: "default" | "sm" | "lg";
   className?: string;
 }) {
   const t = useTranslations("a11y");
   const tCommon = useTranslations("common");
   const src = useMemo(
-    () => candidateAvatarDataUri(candidateAvatarSeed({ id, name, phone })),
-    [id, name, phone],
+    () =>
+      candidateAvatarDataUri(
+        candidateAvatarSeed({ id, name, phone, gender }),
+        128,
+        gender,
+      ),
+    [id, name, phone, gender],
   );
   const label = name?.trim() || phone?.trim() || tCommon("candidate");
 
@@ -44,6 +51,7 @@ export function CandidateAvatar({
       className={cn("candidate-avatar shrink-0", className)}
       size={size}
       data-candidate-avatar={id}
+      data-avatar-gender={gender?.trim() || "unset"}
     >
       <AvatarImage alt="" src={src} />
       <AvatarFallback aria-hidden="true">{initialsOf(name, phone)}</AvatarFallback>

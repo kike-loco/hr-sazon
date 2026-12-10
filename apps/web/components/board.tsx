@@ -306,6 +306,7 @@ function FichaBody({
           id={detail.id}
           name={displayName}
           phone={detail.phone}
+          gender={gender}
           size="lg"
           className="ficha-avatar"
         />
@@ -1004,11 +1005,11 @@ export function Board() {
 
       <Dialog open={Boolean(fichaId)} onOpenChange={(open) => { if (!open) closeFicha(); }}>
         <DialogContent
-          className="dialog dialog-candidate flex min-h-0 max-h-[min(84vh,40rem)] flex-col gap-4 overflow-hidden sm:max-w-xl"
+          className="dialog dialog-candidate flex h-[min(84vh,40rem)] max-h-[min(84vh,40rem)] min-h-0 flex-col gap-4 overflow-hidden sm:max-w-xl"
           showCloseButton={false}
           aria-describedby={undefined}
         >
-          <DialogHeader>
+          <DialogHeader className="shrink-0">
             <DialogTitle>{t("ficha.title")}</DialogTitle>
             <DialogDescription className="sr-only">
               {t("ficha.description")}
@@ -1024,13 +1025,13 @@ export function Board() {
           <Stage show={detailPhase === "error"} className="dialog-candidate-body">
             <p role="alert">{t("ficha.loadError")}</p>
           </Stage>
-          <Stage show={Boolean(detail) && detailPhase === "ready"} className="ficha-stage min-h-0 flex-1 overflow-hidden">
+          <Stage show={Boolean(detail) && detailPhase === "ready"} className="ficha-stage">
             <div
               className="dialog-candidate-scroll-fade"
               data-fade-bottom={fichaFades.fadeBottom ? "true" : "false"}
               data-fade-right={fichaFades.fadeRight ? "true" : "false"}
             >
-              <div ref={fichaScrollRef} className="dialog-candidate-body">
+              <div ref={fichaScrollRef} className="dialog-candidate-body" data-scroll="ficha">
                 {detail ? (
                   <FichaBody
                     detail={detail}
@@ -1726,6 +1727,7 @@ function CandidateCard({
               id={candidate.id}
               name={candidate.profile.fullName}
               phone={candidate.phone}
+              gender={candidate.profile.gender}
               size="sm"
               className="card-avatar"
             />
