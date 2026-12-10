@@ -994,6 +994,141 @@ button.status-chip[aria-pressed="true"] .status-chip-dot {
   margin-bottom: 0.85rem;
 }
 
+/* Temporary field-style A/B/C preview on ficha (pick one, then collapse). */
+.ficha-field-style-legend {
+  margin: 0;
+  padding: 0.45rem 0.55rem;
+  border-radius: var(--radius-inset);
+  background: color-mix(in oklab, var(--muted) 70%, transparent);
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  line-height: 1.35;
+}
+
+.ficha-field-style-legend [data-style="a"] { color: #0f766e; font-weight: 600; }
+.ficha-field-style-legend [data-style="b"] { color: #1d4ed8; font-weight: 600; }
+.ficha-field-style-legend [data-style="c"] { color: #9a3412; font-weight: 600; }
+
+.ficha-field-style-tag {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ficha-field-style-tag[data-style="a"] { color: #0f766e; }
+.ficha-field-style-tag[data-style="b"] { color: #1d4ed8; }
+.ficha-field-style-tag[data-style="c"] { color: #9a3412; }
+
+.ficha-name-row[data-field-style],
+.ficha-salary-row[data-field-style] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem 0.65rem;
+  align-items: start;
+  padding: 0.55rem;
+  border-radius: calc(var(--radius-inset) + 2px);
+  border: 1px dashed color-mix(in oklab, var(--border) 80%, transparent);
+}
+
+.ficha-name-row[data-field-style="a"],
+.ficha-salary-row[data-field-style="a"] {
+  background: color-mix(in oklab, #0f766e 6%, transparent);
+  border-color: color-mix(in oklab, #0f766e 28%, transparent);
+}
+
+.ficha-name-row[data-field-style="b"],
+.ficha-salary-row[data-field-style="b"] {
+  background: color-mix(in oklab, #1d4ed8 6%, transparent);
+  border-color: color-mix(in oklab, #1d4ed8 28%, transparent);
+}
+
+.ficha-name-row[data-field-style="c"],
+.ficha-salary-row[data-field-style="c"] {
+  background: color-mix(in oklab, #9a3412 6%, transparent);
+  border-color: color-mix(in oklab, #9a3412 28%, transparent);
+}
+
+/* A — Soft fill */
+.settings-field.field-style-a input,
+.settings-field.field-style-a select,
+.settings-field.field-style-a textarea,
+.settings-field.field-style-a [data-slot="input"],
+.settings-field.field-style-a [data-slot="textarea"] {
+  border: 0;
+  border-radius: 0.65rem;
+  background: color-mix(in oklab, var(--muted) 82%, var(--background));
+  box-shadow: inset 0 1px 2px color-mix(in oklab, var(--ink) 8%, transparent);
+}
+
+.settings-field.field-style-a input:focus-visible,
+.settings-field.field-style-a select:focus-visible,
+.settings-field.field-style-a textarea:focus-visible,
+.settings-field.field-style-a [data-slot="input"]:focus-visible,
+.settings-field.field-style-a [data-slot="textarea"]:focus-visible {
+  box-shadow:
+    inset 0 1px 2px color-mix(in oklab, var(--ink) 8%, transparent),
+    0 0 0 3px color-mix(in oklab, var(--ring) 35%, transparent);
+}
+
+/* B — Lined */
+.settings-field.field-style-b span {
+  letter-spacing: 0.01em;
+  text-transform: none;
+  font-size: var(--text-sm);
+  font-weight: 550;
+  color: var(--foreground);
+}
+
+.settings-field.field-style-b input,
+.settings-field.field-style-b select,
+.settings-field.field-style-b textarea,
+.settings-field.field-style-b [data-slot="input"],
+.settings-field.field-style-b [data-slot="textarea"] {
+  border: 0;
+  border-bottom: 1.5px solid color-mix(in oklab, var(--border) 90%, var(--ink));
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding-left: 0.1rem;
+  padding-right: 0.1rem;
+}
+
+.settings-field.field-style-b input:focus-visible,
+.settings-field.field-style-b select:focus-visible,
+.settings-field.field-style-b textarea:focus-visible,
+.settings-field.field-style-b [data-slot="input"]:focus-visible,
+.settings-field.field-style-b [data-slot="textarea"]:focus-visible {
+  border-bottom-color: var(--primary);
+  box-shadow: none;
+  outline: none;
+}
+
+/* C — Inset well */
+.settings-field.field-style-c input,
+.settings-field.field-style-c select,
+.settings-field.field-style-c textarea,
+.settings-field.field-style-c [data-slot="input"],
+.settings-field.field-style-c [data-slot="textarea"] {
+  border: 1.5px solid color-mix(in oklab, var(--border) 75%, var(--ink));
+  border-radius: 0.55rem;
+  background: color-mix(in oklab, var(--muted) 55%, var(--background));
+  box-shadow: inset 0 1px 3px color-mix(in oklab, var(--ink) 12%, transparent);
+}
+
+.settings-field.field-style-c input:focus-visible,
+.settings-field.field-style-c select:focus-visible,
+.settings-field.field-style-c textarea:focus-visible,
+.settings-field.field-style-c [data-slot="input"]:focus-visible,
+.settings-field.field-style-c [data-slot="textarea"]:focus-visible {
+  border-color: var(--ring);
+  box-shadow:
+    inset 0 1px 3px color-mix(in oklab, var(--ink) 10%, transparent),
+    0 0 0 3px color-mix(in oklab, var(--ring) 30%, transparent);
+}
+
 .ficha-name-row,
 .ficha-salary-row {
   display: grid;
