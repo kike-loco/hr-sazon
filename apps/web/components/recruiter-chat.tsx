@@ -204,7 +204,7 @@ export function RecruiterChat({
     };
   }, []);
 
-  const linked = health.ready || simulated;
+  const linked = health.ready || (WA_SIM_ON && simulated);
 
   useEffect(() => {
     if (!open || waPhase !== "ready" || linked) {
@@ -263,8 +263,10 @@ export function RecruiterChat({
   }, []);
 
   useEffect(() => {
-    if (health.ready) onWaLinked?.();
-  }, [health.ready, onWaLinked]);
+    if (!health.ready) return;
+    onWaLinked?.();
+    onRefresh();
+  }, [health.ready, onWaLinked, onRefresh]);
 
   const listed = candidates.find((item) => item.id === picked);
   const selected = local && local.id === picked && (!listed || local.updatedAt >= listed.updatedAt)
@@ -281,7 +283,8 @@ export function RecruiterChat({
   const quickReplies = statusTone
     ? quickRepliesFor(statusTone, chatLocale, prefills)
     : [];
-  const canCompose = Boolean(selected) && !noPhone && sendPhase !== "loading";
+  const canCompose =
+    Boolean(selected) && !noPhone && sendPhase !== "loading" && (health.ready || (WA_SIM_ON && simulated));
 
   function insertQuickReply(template: string) {
     if (!canCompose || !selected) return;
@@ -311,7 +314,12 @@ export function RecruiterChat({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ text }),
       });
-      const body = (await response.json()) as { error?: string; pending?: boolean; candidate?: Candidate };
+      const body = (await response.json()) as {
+        error?: string;
+        pending?: boolean;
+        sent?: boolean;
+        candidate?: Candidate;
+      };
       if (!response.ok || !body.candidate) {
         setSendPhase("error");
         sileo.error({
@@ -319,8 +327,16 @@ export function RecruiterChat({
         });
         return;
       }
-      setDraft("");
       setLocal(body.candidate);
+      if (body.pending || body.sent === false) {
+        setSendPhase("idle");
+        sileo.error({
+          title: health.ready ? t("sendQueued") : t("pendingQr"),
+        });
+        onRefresh();
+        return;
+      }
+      setDraft("");
       setSendPhase("idle");
       onRefresh();
     } catch {
@@ -464,6 +480,22 @@ export function RecruiterChat({
                       ? t("noBridge")
                       : t("bridgeNoQr")}
                 </p>
+                <Button
+                  type="button"
+                  className="w-full"
+                  data-action="open-whatsapp"
+                  onClick={() => {
+                    const mobile = typeof navigator !== "undefined"
+                      && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+                    window.open(
+                      mobile ? "https://api.whatsapp.com/" : "https://web.whatsapp.com",
+                      "_blank",
+                      "noopener,noreferrer",
+                    );
+                  }}
+                >
+                  {t("openWhatsApp")}
+                </Button>
                 {WA_SIM_ON ? (
                   <button
                     type="button"
@@ -517,7 +549,9 @@ export function RecruiterChat({
                   </Stage>
                 )) : null}
                 <Stage show={phase === "ready" && pending}>
-                  <p data-notice="wa-pending">{t("pendingQr")}</p>
+                  <p data-notice="wa-pending">
+                    {health.ready ? t("sendQueued") : t("pendingQr")}
+                  </p>
                 </Stage>
               </div>
             ) : null}

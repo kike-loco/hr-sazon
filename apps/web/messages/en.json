@@ -207,6 +207,8 @@
     "pickOnBoard": "Pick a candidate on the board.",
     "noThreads": "No threads yet.",
     "pendingQr": "The message sends when you scan the WhatsApp QR.",
+    "sendQueued": "WhatsApp did not deliver the message. Check the linked session and try again.",
+    "openWhatsApp": "Open WhatsApp",
     "noWaPhone": "No WhatsApp phone.",
     "sendFailed": "The message did not send. Try again.",
     "quickReplies": "Quick replies for this status",

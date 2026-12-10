@@ -37,6 +37,7 @@ test("whatsapp qr image loads with non-zero pixels", async ({ page }) => {
 
   await expect(page.locator("#wa-qr")).toBeVisible();
   await expect(page.locator("#wa-qr [data-qr-surface]")).toBeVisible();
+  await expect(page.locator('[data-action="open-whatsapp"]')).toBeVisible();
   const loaded = page.locator("#wa-qr [data-qr-loaded=\"true\"]");
   await expect(loaded).toBeVisible({ timeout: 15_000 });
 });

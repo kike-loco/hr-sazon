@@ -1092,6 +1092,29 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
 
 .field { display: grid; gap: 0.3rem; margin-bottom: 0.7rem; }
 
+.phone-country-field {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.phone-country-row {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.phone-country-select {
+  width: 100%;
+  min-height: var(--control);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inset);
+  background: var(--field-bg);
+  color: var(--ink);
+  padding: 0.35rem 0.4rem;
+  font: inherit;
+}
+
 .field input, .field select, .field textarea, .composer input, .login input, .dialog input {
   width: 100%;
   min-height: var(--control);

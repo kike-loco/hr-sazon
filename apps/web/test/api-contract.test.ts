@@ -173,3 +173,27 @@ test("candidates job gate: statusRequiresJob semantics for screening", async () 
   assert.equal(needsJob.has("screening"), true);
   assert.equal(needsJob.has("sourcing"), false);
 });
+
+test("phone normalize: MX/ES/US compose + match", async () => {
+  const {
+    composePhoneE164,
+    normalizePhone,
+    normalizePhoneDigits,
+    phonesMatch,
+  } = await import("../lib/phone.ts");
+
+  assert.equal(composePhoneE164("MX", "5512345678"), "+5215512345678");
+  assert.equal(composePhoneE164("ES", "600111222"), "+34600111222");
+  assert.equal(composePhoneE164("US", "4155550100"), "+14155550100");
+  assert.equal(composePhoneE164("MX", "55123"), "");
+
+  assert.equal(normalizePhone("+52 55 1234 5678"), "+5215512345678");
+  assert.equal(normalizePhone("+5215512345678"), "+5215512345678");
+  assert.equal(normalizePhone("+34 600 111 222"), "+34600111222");
+  assert.equal(normalizePhone("+1 (415) 555-0100"), "+14155550100");
+
+  assert.equal(normalizePhoneDigits("+525512345678"), "5215512345678");
+  assert.equal(phonesMatch("+525512345678", "+5215512345678"), true);
+  assert.equal(phonesMatch("+34600111222", "34600111222"), true);
+  assert.equal(phonesMatch("+34600111222", "+14155550100"), false);
+});

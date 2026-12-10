@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PhoneCountryField } from "@/components/phone-country-field";
 import { RecruiterChat } from "@/components/recruiter-chat";
 import { Stage } from "@/components/stage";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
@@ -633,7 +634,11 @@ export function Board() {
             className="contents"
             onSubmit={(event) => {
               event.preventDefault();
-              const phone = String(new FormData(event.currentTarget).get("phone") ?? "");
+              const phone = String(new FormData(event.currentTarget).get("phone") ?? "").trim();
+              if (!phone) {
+                sileo.error({ title: t("invite.error") });
+                return;
+              }
               setInvitePhase("loading");
               void fetch("/api/invite", {
                 method: "POST",
@@ -677,16 +682,7 @@ export function Board() {
             <Stage show={invitePhase !== "loading"} className="dialog-invite-body">
               <label className="field">
                 {t("invite.phone")}
-                <Input
-                  name="phone"
-                  data-field="invite-phone"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  spellCheck={false}
-                  required
-                  autoFocus
-                  placeholder={t("invite.phonePlaceholder")}
-                />
+                <PhoneCountryField name="phone" dataField="invite-phone" defaultCountry="MX" autoFocus />
               </label>
             </Stage>
             <DialogFooter>

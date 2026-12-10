@@ -105,7 +105,8 @@ test("chat qualifies, drag moves the card, and a bad token stays shut", async ({
 test("moving to screening without a job is rejected", async ({ page, request }) => {
   await login(page);
   await page.locator('[data-action="invite"]').click();
-  await page.locator('[data-field="invite-phone"]').fill("+34600777888");
+  await page.locator('[data-field="invite-phone-country"]').selectOption("ES");
+  await page.locator('[data-field="invite-phone"]').fill("600777888");
   await page.locator('[data-action="send-invite"]').click();
   await expect(page.getByRole("button", { name: /\+34600777888/ })).toBeVisible();
   await page.locator('[data-action="close-invite"]').click();
@@ -150,7 +151,8 @@ test("discard asks for a reason, invite creates a phone, and whatsapp inbound an
   await expect(page.locator('[data-status="outcomes"] [data-status="rejected"]').getByRole("button", { name: /Luis Mora/ })).toBeVisible();
 
   await page.locator('[data-action="invite"]').click();
-  await page.locator('[data-field="invite-phone"]').fill("+34600111222");
+  await page.locator('[data-field="invite-phone-country"]').selectOption("ES");
+  await page.locator('[data-field="invite-phone"]').fill("600111222");
   await page.locator('[data-action="send-invite"]').click();
   await expect(page.getByRole("button", { name: /\+34600111222/ })).toBeVisible();
 
@@ -187,6 +189,7 @@ test("login is only the mark and Google, and the QR tour cannot be skipped", asy
   await expect(page.locator(".driver-popover-hr")).toBeVisible();
   await expect(page.locator("#wa-qr")).toBeVisible();
   await expect(page.locator("#wa-qr [data-qr-surface]")).toBeVisible();
+  await expect(page.locator('[data-action="open-whatsapp"]')).toBeVisible();
   await expect(page.locator(".driver-popover-close-btn")).toBeHidden();
 });
 
@@ -212,7 +215,8 @@ test("board nav has no Conversaciones link and chat toggles from a card", async 
   await expect(nav.locator('[data-nav="settings"]')).toBeVisible();
 
   await page.locator('[data-action="invite"]').click();
-  await page.locator('[data-field="invite-phone"]').fill("+34600999888");
+  await page.locator('[data-field="invite-phone-country"]').selectOption("ES");
+  await page.locator('[data-field="invite-phone"]').fill("600999888");
   await page.locator('[data-action="send-invite"]').click();
   await expect(page.getByRole("button", { name: /\+34600999888/ })).toBeVisible();
   await page.locator('[data-action="close-invite"]').click();

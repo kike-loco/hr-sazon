@@ -207,6 +207,8 @@
     "pickOnBoard": "Elige un candidato en el tablero.",
     "noThreads": "Sin hilos todavía.",
     "pendingQr": "El mensaje sale al escanear el QR de WhatsApp.",
+    "sendQueued": "WhatsApp no entregó el mensaje. Revisa la sesión vinculada e inténtalo de nuevo.",
+    "openWhatsApp": "Abrir WhatsApp",
     "noWaPhone": "Sin teléfono de WhatsApp.",
     "sendFailed": "El mensaje no salió. Prueba otra vez.",
     "quickReplies": "Respuestas rápidas según el estado",

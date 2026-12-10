@@ -11,6 +11,8 @@ import { normalizeDigits, safeSessionId } from "../normalize-phone.mjs";
 test("normalizeDigits applies Mexico 521 mobile prefix", () => {
   assert.equal(normalizeDigits("+52 55 1234 5678"), "5215512345678");
   assert.equal(normalizeDigits("5215512345678"), "5215512345678");
+  assert.equal(normalizeDigits("+34 600 111 222"), "34600111222");
+  assert.equal(normalizeDigits("+1 415 555 0100"), "14155550100");
 });
 
 test("safeSessionId rejects unsafe ids", () => {

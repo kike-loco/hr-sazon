@@ -125,5 +125,11 @@ export async function bridgeSend(
     },
     body: JSON.stringify({ to, body: text, text }),
   }).catch(() => null);
-  return Boolean(response?.ok);
+  if (!response) return false;
+  if (!response.ok) {
+    // Surface bridge JSON when present (503 not ready, etc.) without throwing.
+    await response.json().catch(() => null);
+    return false;
+  }
+  return true;
 }

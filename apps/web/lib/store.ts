@@ -20,6 +20,7 @@ import { buildDemoCandidates } from "./demo-candidates";
 import { dgraphConfigured, dgraphFetch } from "./dgraph";
 import { isJobAssignable } from "./jobs";
 import { getJob, markJobFilled } from "./jobs-store";
+import { normalizePhone, phonesMatch } from "./phone";
 import { statusRequiresJob } from "./status";
 
 export type Owner = { recruiterId: string; organizationId: string; invitedBy?: InvitedBy };
@@ -122,12 +123,6 @@ async function save(candidate: Candidate) {
   if (index === -1) candidates.push(candidate);
   else candidates[index] = candidate;
   await writeAll(candidates);
-}
-
-function normalizePhone(raw: string): string {
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length < 8 || digits.length > 15) return "";
-  return `+${digits}`;
 }
 
 async function sendWhatsApp(phone: string, text: string, recruiterId?: string): Promise<boolean> {
@@ -256,7 +251,7 @@ export async function inviteCandidate(phone: string, by: InvitedBy): Promise<{ c
     await save(candidate);
     return { candidate, sent: false };
   }
-  const existing = (await readAll()).find((item) => item.phone === normalized);
+  const existing = (await readAll()).find((item) => phonesMatch(item.phone, normalized));
   const candidate = existing ?? (await createCandidate("whatsapp", normalized));
   // No auto opener: recruiters start the thread; invite only places the person on the board.
   candidate.channel = "whatsapp";
@@ -360,8 +355,12 @@ async function throughAgent(candidate: Candidate, text: string): Promise<Candida
 }
 
 export async function speak(id: string | undefined, text: string, channel: "web" | "whatsapp", phone?: string, owner?: Owner) {
-  const existing = (id && (await getCandidate(id))) || (phone && (await readAll()).find((item) => item.phone === phone));
-  const candidate = existing || (await createCandidate(channel, phone, owner));
+  const normalizedInbound = phone ? normalizePhone(phone) || phone : undefined;
+  const existing =
+    (id && (await getCandidate(id)))
+    || (normalizedInbound
+      && (await readAll()).find((item) => phonesMatch(item.phone, normalizedInbound)));
+  const candidate = existing || (await createCandidate(channel, normalizedInbound || phone, owner));
   claim(candidate, owner);
   let next: Candidate;
   try {
