@@ -555,6 +555,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .settings-field.ficha-job [data-field="candidate-job"] {
   width: 100%;
   justify-content: space-between;
+  min-height: var(--control);
+  border: 1.5px solid color-mix(in oklab, var(--border) 75%, var(--ink));
+  border-radius: 0.55rem;
+  background: color-mix(in oklab, var(--muted) 55%, var(--background));
+  box-shadow: inset 0 1px 3px color-mix(in oklab, var(--ink) 12%, transparent);
 }
 
 .settings-field textarea {
