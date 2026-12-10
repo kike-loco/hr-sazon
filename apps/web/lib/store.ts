@@ -125,6 +125,13 @@ async function save(candidate: Candidate) {
   await writeAll(candidates);
 }
 
+export async function deleteCandidate(id: string): Promise<{ ok: true } | { ok: false; error: "missing" }> {
+  const candidate = await getCandidate(id);
+  if (!candidate) return { ok: false, error: "missing" };
+  await deleteCandidatesById([id]);
+  return { ok: true };
+}
+
 async function deleteCandidatesById(ids: string[]) {
   const unique = [...new Set(ids.filter(Boolean))];
   if (!unique.length) return;

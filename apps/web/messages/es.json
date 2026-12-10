@@ -93,7 +93,14 @@
     "saveProfile": "Guardar ficha",
     "profileSaved": "Ficha actualizada.",
     "profileSaveError": "No se pudo guardar la ficha. Inténtalo de nuevo.",
-    "moveStatus": "Mover a"
+    "moveStatus": "Mover a",
+    "deleteContact": "Eliminar contacto",
+    "deleteTitle": "¿Eliminar este contacto?",
+    "deleteWarning": "Se borra de forma permanente: ficha, mensajes y CV. No se puede deshacer.",
+    "deleteConfirm": "Eliminar permanentemente",
+    "deleteBusy": "Eliminando…",
+    "deleted": "Contacto eliminado.",
+    "deleteError": "No se pudo eliminar el contacto. Inténtalo de nuevo."
   },
   "jobs": {
     "title": "Jobs",

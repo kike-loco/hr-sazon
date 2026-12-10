@@ -93,7 +93,14 @@
     "saveProfile": "Save profile",
     "profileSaved": "Profile updated.",
     "profileSaveError": "Could not save the profile. Try again.",
-    "moveStatus": "Move to"
+    "moveStatus": "Move to",
+    "deleteContact": "Delete contact",
+    "deleteTitle": "Delete this contact?",
+    "deleteWarning": "This permanently removes the profile, messages, and CV. This cannot be undone.",
+    "deleteConfirm": "Delete permanently",
+    "deleteBusy": "Deleting…",
+    "deleted": "Contact deleted.",
+    "deleteError": "Could not delete the contact. Try again."
   },
   "jobs": {
     "title": "Jobs",

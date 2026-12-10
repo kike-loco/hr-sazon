@@ -1,8 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+  type SyntheticEvent,
+} from "react";
 import { useTranslations } from "next-intl";
-import { STATUSES, type Candidate, type Status } from "@sazon/screening";
+import {
+  isSalaryCurrency,
+  type Candidate,
+  type SalaryCurrency,
+  type Status,
+} from "@sazon/screening";
+import { SALARY_CURRENCY_OPTIONS } from "@/lib/salary-currency";
 import {
   KanbanBoard,
   KanbanBoardCard,
@@ -21,7 +35,17 @@ import {
 } from "@/components/kanban";
 import { CandidateAvatar } from "@/components/candidate-avatar";
 import { StatusChip } from "@/components/status-chip";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -31,13 +55,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PhoneCountryField } from "@/components/phone-country-field";
 import { RecruiterChat } from "@/components/recruiter-chat";
 import { Stage } from "@/components/stage";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
+import { JobCombobox } from "@/components/job-combobox";
+import { celebrateHire } from "@/lib/confetti-hire";
 import type { Job } from "@/lib/jobs";
-import { allowWaSimulate } from "@/lib/wa-simulate";
 import {
   BOARD_COLUMNS,
   candidateHasJob,
@@ -48,9 +74,13 @@ import {
   type BoardColumn as BoardColumnDef,
 } from "@/lib/status";
 import { cn } from "@/lib/utils";
+import { useScrollFades } from "@/hooks/use-scroll-fades";
 import { useStatusCopy } from "@/hooks/use-status-copy";
-import { DownloadIcon, IdCardIcon } from "lucide-react";
+import { DownloadIcon, IdCardIcon, PlusIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { sileo } from "sileo";
+
+const CV_ACCEPT = ".pdf,.doc,.docx,.rtf,.txt,.odt,application/pdf";
+const CV_MAX_BYTES = 10 * 1024 * 1024;
 
 const boardColumns = BOARD_COLUMNS;
 
@@ -87,14 +117,29 @@ function FichaBody({
   cvLabel,
   cvDownload,
   cvNotReady,
+  cvDropHint,
+  cvDropActive,
+  cvReplace,
+  cvUploading,
   jobs,
   jobLabel,
   jobNone,
-  moveStatusLabel,
-  statusCopy,
+  jobSearch,
+  jobEmpty,
+  jobUnavailable,
+  firstNameLabel,
+  lastNameLabel,
+  salaryLabel,
+  salaryPlaceholder,
+  currencyLabel,
+  notesLabel,
+  notesPlaceholder,
   jobBusy,
+  profileBusy,
+  cvBusy,
   onAssignJob,
-  onMoveStatus,
+  onSaveProfile,
+  onUploadCv,
 }: {
   detail: Candidate;
   unnamed: string;
@@ -103,28 +148,146 @@ function FichaBody({
   cvLabel: string;
   cvDownload: string;
   cvNotReady: string;
+  cvDropHint: string;
+  cvDropActive: string;
+  cvReplace: string;
+  cvUploading: string;
   jobs: Job[];
   jobLabel: string;
   jobNone: string;
-  moveStatusLabel: string;
-  statusCopy: (status: Status) => { label: string; description: string };
+  jobSearch: string;
+  jobEmpty: string;
+  jobUnavailable: string;
+  firstNameLabel: string;
+  lastNameLabel: string;
+  salaryLabel: string;
+  salaryPlaceholder: string;
+  currencyLabel: string;
+  notesLabel: string;
+  notesPlaceholder: string;
   jobBusy: boolean;
+  profileBusy: boolean;
+  cvBusy: boolean;
   onAssignJob: (jobId: string) => void;
-  onMoveStatus: (status: Status) => void;
+  onSaveProfile: (fields: {
+    firstName: string;
+    lastName: string;
+    notes: string;
+    salaryExpectation: string;
+    salaryCurrency: SalaryCurrency;
+  }) => void;
+  onUploadCv: (file: File) => void;
 }) {
   const cvUrl = resolveCvUrl(detail);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const partsFromName = (() => {
+    if (detail.profile.firstName || detail.profile.lastName) {
+      return {
+        firstName: detail.profile.firstName ?? "",
+        lastName: detail.profile.lastName ?? "",
+      };
+    }
+    const full = detail.profile.fullName?.trim() ?? "";
+    if (!full) return { firstName: "", lastName: "" };
+    const bits = full.split(/\s+/);
+    return { firstName: bits[0] ?? "", lastName: bits.slice(1).join(" ") };
+  })();
+  const [firstName, setFirstName] = useState(partsFromName.firstName);
+  const [lastName, setLastName] = useState(partsFromName.lastName);
+  const [notes, setNotes] = useState(detail.profile.notes ?? "");
+  const [salary, setSalary] = useState(
+    detail.profile.salaryExpectation !== undefined
+      ? String(detail.profile.salaryExpectation)
+      : "",
+  );
+  const [currency, setCurrency] = useState<SalaryCurrency>(
+    isSalaryCurrency(detail.profile.salaryCurrency) ? detail.profile.salaryCurrency : "USD",
+  );
+
+  useEffect(() => {
+    const nextParts = (() => {
+      if (detail.profile.firstName || detail.profile.lastName) {
+        return {
+          firstName: detail.profile.firstName ?? "",
+          lastName: detail.profile.lastName ?? "",
+        };
+      }
+      const full = detail.profile.fullName?.trim() ?? "";
+      if (!full) return { firstName: "", lastName: "" };
+      const bits = full.split(/\s+/);
+      return { firstName: bits[0] ?? "", lastName: bits.slice(1).join(" ") };
+    })();
+    setFirstName(nextParts.firstName);
+    setLastName(nextParts.lastName);
+    setNotes(detail.profile.notes ?? "");
+    setSalary(
+      detail.profile.salaryExpectation !== undefined
+        ? String(detail.profile.salaryExpectation)
+        : "",
+    );
+    setCurrency(
+      isSalaryCurrency(detail.profile.salaryCurrency) ? detail.profile.salaryCurrency : "USD",
+    );
+  }, [detail.id, detail.profile]);
+
+  function onSubmitProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    onSaveProfile({
+      firstName,
+      lastName,
+      notes,
+      salaryExpectation: salary,
+      salaryCurrency: currency,
+    });
+  }
+
+  const displayName = [firstName, lastName].filter(Boolean).join(" ") || labelOf(detail, unnamed);
+
+  function pickFile(fileList: FileList | null) {
+    const file = fileList?.[0];
+    if (file) onUploadCv(file);
+  }
+
+  function onDragEnter(event: DragEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!cvBusy) setDragOver(true);
+  }
+
+  function onDragOver(event: DragEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!cvBusy) setDragOver(true);
+  }
+
+  function onDragLeave(event: DragEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setDragOver(false);
+  }
+
+  function onDrop(event: DragEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    setDragOver(false);
+    if (cvBusy) return;
+    pickFile(event.dataTransfer.files);
+  }
+
   return (
     <>
       <div className="ficha-head">
         <CandidateAvatar
           id={detail.id}
-          name={detail.profile.fullName}
+          name={displayName}
           phone={detail.phone}
           size="lg"
           className="ficha-avatar"
         />
         <div className="ficha-head-copy">
-          <h1>{labelOf(detail, unnamed)}</h1>
+          <h1>{displayName}</h1>
           <StatusChip
             status={detail.status}
             label={statusLabel}
@@ -132,49 +295,145 @@ function FichaBody({
           />
         </div>
       </div>
-      <label className="settings-field ficha-job">
+      <form
+        id="ficha-profile-form"
+        className="ficha-profile"
+        data-form="ficha-profile"
+        onSubmit={onSubmitProfile}
+      >
+        <div className="ficha-name-row">
+          <label className="settings-field">
+            <span>{firstNameLabel}</span>
+            <Input
+              name="firstName"
+              autoComplete="given-name"
+              data-field="ficha-first-name"
+              value={firstName}
+              disabled={profileBusy}
+              onChange={(event) => setFirstName(event.target.value)}
+            />
+          </label>
+          <label className="settings-field">
+            <span>{lastNameLabel}</span>
+            <Input
+              name="lastName"
+              autoComplete="family-name"
+              data-field="ficha-last-name"
+              value={lastName}
+              disabled={profileBusy}
+              onChange={(event) => setLastName(event.target.value)}
+            />
+          </label>
+        </div>
+        <div className="ficha-salary-row">
+          <label className="settings-field ficha-salary-amount">
+            <span>{salaryLabel}</span>
+            <Input
+              name="salaryExpectation"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+              placeholder={salaryPlaceholder}
+              data-field="ficha-salary"
+              value={salary}
+              disabled={profileBusy}
+              onChange={(event) => setSalary(event.target.value)}
+            />
+          </label>
+          <label className="settings-field ficha-salary-currency">
+            <span>{currencyLabel}</span>
+            <select
+              name="salaryCurrency"
+              data-field="ficha-currency"
+              value={currency}
+              disabled={profileBusy}
+              onChange={(event) => {
+                const next = event.target.value;
+                if (isSalaryCurrency(next)) setCurrency(next);
+              }}
+            >
+              {SALARY_CURRENCY_OPTIONS.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.flag} {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label className="settings-field">
+          <span>{notesLabel}</span>
+          <Textarea
+            name="notes"
+            rows={3}
+            spellCheck
+            placeholder={notesPlaceholder}
+            data-field="ficha-notes"
+            value={notes}
+            disabled={profileBusy}
+            onChange={(event) => setNotes(event.target.value)}
+          />
+        </label>
+      </form>
+      <div className="settings-field ficha-job">
         <span>{jobLabel}</span>
-        <select
+        <JobCombobox
+          jobs={jobs}
           value={detail.jobId ?? ""}
           disabled={jobBusy}
+          noneLabel={jobNone}
+          searchPlaceholder={jobSearch}
+          emptyLabel={jobEmpty}
+          unavailableHint={jobUnavailable}
           data-field="candidate-job"
-          onChange={(event) => onAssignJob(event.target.value)}
-        >
-          <option value="">{jobNone}</option>
-          {jobs.map((job) => (
-            <option key={job.id} value={job.id}>
-              {job.title}
-            </option>
-          ))}
-        </select>
-      </label>
-      <section className="ficha-cv" aria-label={cvLabel}>
+          onChange={onAssignJob}
+        />
+      </div>
+      <section className="ficha-cv settings-field" aria-label={cvLabel}>
+        <span>{cvLabel}</span>
         {cvUrl ? (
-          <Button type="button" variant="outline" asChild>
-            <a href={cvUrl} download data-action="download-cv">
-              <DownloadIcon aria-hidden="true" />
-              {cvDownload}
-            </a>
-          </Button>
+          <div className="ficha-cv-actions">
+            <Button type="button" variant="outline" asChild>
+              <a href={cvUrl} download data-action="download-cv">
+                <DownloadIcon aria-hidden="true" />
+                {cvDownload}
+              </a>
+            </Button>
+          </div>
         ) : (
           <p className="ficha-cv-empty">{cvNotReady}</p>
         )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={CV_ACCEPT}
+          className="sr-only"
+          tabIndex={-1}
+          data-field="ficha-cv-file"
+          onChange={(event) => {
+            pickFile(event.target.files);
+            event.target.value = "";
+          }}
+        />
+        <button
+          type="button"
+          className="ficha-cv-drop"
+          data-action="upload-cv"
+          data-active={dragOver ? "true" : "false"}
+          disabled={cvBusy}
+          aria-busy={cvBusy}
+          onClick={() => fileInputRef.current?.click()}
+          onDragEnter={onDragEnter}
+          onDragOver={onDragOver}
+          onDragLeave={onDragLeave}
+          onDrop={onDrop}
+        >
+          <UploadIcon className="ficha-cv-drop-icon size-5" aria-hidden="true" />
+          <p className="ficha-cv-drop-label">
+            {cvBusy ? cvUploading : dragOver ? cvDropActive : cvUrl ? cvReplace : cvDropHint}
+          </p>
+        </button>
       </section>
-      <div className="moves" aria-label={moveStatusLabel}>
-        {STATUSES.filter((status) => status !== detail.status).map((status) => {
-          const copy = statusCopy(status);
-          return (
-            <StatusChip
-              key={status}
-              status={status}
-              label={copy.label}
-              title={copy.description}
-              interactive
-              onClick={() => onMoveStatus(status)}
-            />
-          );
-        })}
-      </div>
     </>
   );
 }
@@ -194,14 +453,24 @@ export function Board() {
   const [detailPhase, setDetailPhase] = useState<Phase>("ready");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [invitePhase, setInvitePhase] = useState<"idle" | "loading" | "sent" | "pending" | "error">("idle");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createPhase, setCreatePhase] = useState<"idle" | "loading" | "error">("idle");
   const [discardOpen, setDiscardOpen] = useState(false);
   const [loadingNote, setLoadingNote] = useState("");
   const [waReady, setWaReady] = useState<boolean | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobBusy, setJobBusy] = useState(false);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [cvBusy, setCvBusy] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const pending = useRef<{ id: string; status: Status } | null>(null);
   const dragging = useRef(false);
   const dragUntil = useRef(0);
+  const boardScrollRef = useRef<HTMLDivElement | null>(null);
+  const fichaScrollRef = useRef<HTMLDivElement | null>(null);
+  const boardFades = useScrollFades(boardScrollRef, phase === "ready");
+  const fichaFades = useScrollFades(fichaScrollRef, Boolean(fichaId) && detailPhase === "ready");
   const markWaLinked = useCallback(() => setWaReady(true), []);
 
   const loadJobs = useCallback(async () => {
@@ -280,10 +549,12 @@ export function Board() {
         if (!response.ok || stop) return;
         const body = (await response.json()) as { ready?: boolean };
         let simulated = false;
-        try {
-          simulated = allowWaSimulate() && sessionStorage.getItem("hr-wa-simulated-link") === "1";
-        } catch {
-          /* ignore */
+        if (process.env.NEXT_PUBLIC_ALLOW_WA_SIMULATE === "1") {
+          try {
+            simulated = sessionStorage.getItem("hr-wa-simulated-link") === "1";
+          } catch {
+            /* ignore */
+          }
         }
         const ready = Boolean(body.ready) || simulated;
         setWaReady(ready);
@@ -359,6 +630,10 @@ export function Board() {
         column,
       }),
     });
+    if (status === "hired") {
+      celebrateHire();
+      void loadJobs();
+    }
     await load();
     if (fichaId === id) {
       const refreshed = await fetch(`/api/candidates/${id}`);
@@ -415,8 +690,122 @@ export function Board() {
     }
   }
 
+  async function saveFichaProfile(
+    candidateId: string,
+    fields: {
+      firstName: string;
+      lastName: string;
+      notes: string;
+      salaryExpectation: string;
+      salaryCurrency: SalaryCurrency;
+    },
+  ) {
+    setProfileBusy(true);
+    try {
+      const response = await fetch(`/api/candidates/${candidateId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          firstName: fields.firstName,
+          lastName: fields.lastName,
+          notes: fields.notes,
+          salaryExpectation: fields.salaryExpectation.trim() === "" ? null : fields.salaryExpectation,
+          salaryCurrency: fields.salaryCurrency,
+        }),
+      });
+      if (!response.ok) {
+        sileo.error({ title: t("ficha.profileSaveError") });
+        return;
+      }
+      const body = (await response.json()) as { candidate: Candidate };
+      setDetail(body.candidate);
+      setCandidates((items) =>
+        items.map((item) => (item.id === candidateId ? body.candidate : item)),
+      );
+      sileo.success({ title: t("ficha.profileSaved") });
+    } catch {
+      sileo.error({ title: t("ficha.profileSaveError") });
+    } finally {
+      setProfileBusy(false);
+    }
+  }
+
+  async function uploadFichaCv(candidateId: string, file: File) {
+    const name = file.name.toLowerCase();
+    const allowed = /\.(pdf|doc|docx|rtf|txt|odt)$/.test(name);
+    if (!allowed) {
+      sileo.error({ title: t("ficha.cvTypeError") });
+      return;
+    }
+    if (file.size > CV_MAX_BYTES) {
+      sileo.error({ title: t("ficha.cvSizeError") });
+      return;
+    }
+    setCvBusy(true);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch(`/api/candidates/${candidateId}/cv`, {
+        method: "POST",
+        body,
+      });
+      if (!response.ok) {
+        let errorCode = "";
+        try {
+          const payload = (await response.json()) as { error?: string };
+          errorCode = payload.error ?? "";
+        } catch {
+          /* ignore */
+        }
+        if (errorCode === "type") {
+          sileo.error({ title: t("ficha.cvTypeError") });
+        } else if (errorCode === "size") {
+          sileo.error({ title: t("ficha.cvSizeError") });
+        } else {
+          sileo.error({ title: t("ficha.cvUploadError") });
+        }
+        return;
+      }
+      const payload = (await response.json()) as { candidate: Candidate };
+      setDetail(payload.candidate);
+      setCandidates((items) =>
+        items.map((item) => (item.id === candidateId ? payload.candidate : item)),
+      );
+      sileo.success({ title: t("ficha.cvUploaded") });
+    } catch {
+      sileo.error({ title: t("ficha.cvUploadError") });
+    } finally {
+      setCvBusy(false);
+    }
+  }
+
   function closeFicha() {
+    setDeleteConfirmOpen(false);
     setFichaId(null);
+  }
+
+  async function permanentlyDeleteContact() {
+    if (!fichaId || deleteBusy) return;
+    const id = fichaId;
+    setDeleteBusy(true);
+    try {
+      const response = await fetch(`/api/candidates/${id}`, { method: "DELETE" });
+      if (!response.ok) {
+        sileo.error({ title: t("ficha.deleteError") });
+        return;
+      }
+      setCandidates((items) => items.filter((item) => item.id !== id));
+      if (chatId === id) closeChat();
+      setDeleteConfirmOpen(false);
+      setFichaId(null);
+      setDetail(null);
+      sileo.success({ title: t("ficha.deleted") });
+      await load();
+    } catch {
+      sileo.error({ title: t("ficha.deleteError") });
+    } finally {
+      setDeleteBusy(false);
+    }
   }
 
   function closeDiscard(open: boolean) {
@@ -465,6 +854,15 @@ export function Board() {
           <WhatsAppIcon brand className="btn-wa-icon" />
           {t("candidates.invite")}
         </button>
+        <button
+          className="ghost btn-with-icon"
+          type="button"
+          data-action="create-candidate"
+          onClick={() => { setCreatePhase("idle"); setCreateOpen(true); }}
+        >
+          <PlusIcon className="size-4" aria-hidden />
+          {t("candidates.create")}
+        </button>
         {waReady === false && !chatOpen ? (
           <button
             className="ghost btn-with-icon"
@@ -488,30 +886,39 @@ export function Board() {
         </div>
       </Stage>
       <Stage show={phase === "ready"} className="board-stage">
-        <KanbanBoardProvider>
-          <KanbanBoard className="board items-stretch">
-            {boardColumns.map((column) => {
-              const copy = statusCopy(column.id);
-              return (
-              <BoardColumn
-                key={column.id}
-                column={{ ...column, label: copy.label, subtitle: copy.subtitle, description: copy.description }}
-                candidates={candidates.filter((item) =>
-                  (column.statuses as readonly Status[]).includes(item.status),
-                )}
-                unnamed={unnamed}
-                viewFicha={t("candidates.viewFicha")}
-                openFichaLabel={(name) => t("candidates.openFicha", { name })}
-                onOpen={toggleChat}
-                onOpenFicha={(id) => setFichaId(id)}
-                onMove={requestMove}
-                onDragActivity={noteDragActivity}
-              />
-              );
-            })}
-            <KanbanBoardExtraMargin />
-          </KanbanBoard>
-        </KanbanBoardProvider>
+        <div
+          className="board-scroll"
+          data-fade-left={boardFades.fadeLeft ? "true" : "false"}
+          data-fade-right={boardFades.fadeRight ? "true" : "false"}
+        >
+          <KanbanBoardProvider>
+            <KanbanBoard ref={boardScrollRef} className="board items-stretch">
+              {boardColumns.map((column) => {
+                const copy = statusCopy(column.id);
+                return (
+                <BoardColumn
+                  key={column.id}
+                  column={{ ...column, label: copy.label, subtitle: copy.subtitle, description: copy.description }}
+                  candidates={candidates.filter((item) =>
+                    (column.statuses as readonly Status[]).includes(item.status),
+                  )}
+                  jobs={jobs}
+                  jobTagNone={t("candidates.jobTagNone")}
+                  jobTagLabel={(job) => t("candidates.jobTag", { job })}
+                  unnamed={unnamed}
+                  viewFicha={t("candidates.viewFicha")}
+                  openFichaLabel={(name) => t("candidates.openFicha", { name })}
+                  onOpen={toggleChat}
+                  onOpenFicha={(id) => setFichaId(id)}
+                  onMove={requestMove}
+                  onDragActivity={noteDragActivity}
+                />
+                );
+              })}
+              <KanbanBoardExtraMargin />
+            </KanbanBoard>
+          </KanbanBoardProvider>
+        </div>
       </Stage>
       <Stage show={phase === "ready" && candidates.length === 0}>
         <p className="empty">{t("candidates.empty")}</p>
@@ -532,7 +939,7 @@ export function Board() {
 
       <Dialog open={Boolean(fichaId)} onOpenChange={(open) => { if (!open) closeFicha(); }}>
         <DialogContent
-          className="dialog dialog-candidate flex min-h-0 max-h-[min(84vh,40rem)] flex-col gap-3 overflow-hidden sm:max-w-xl"
+          className="dialog dialog-candidate flex min-h-0 max-h-[min(84vh,40rem)] flex-col gap-4 overflow-hidden sm:max-w-xl"
           showCloseButton={false}
           aria-describedby={undefined}
         >
@@ -552,34 +959,101 @@ export function Board() {
           <Stage show={detailPhase === "error"} className="dialog-candidate-body">
             <p role="alert">{t("ficha.loadError")}</p>
           </Stage>
-          <Stage show={Boolean(detail) && detailPhase === "ready"} className="dialog-candidate-body">
-            {detail ? (
-              <FichaBody
-                detail={detail}
-                unnamed={unnamed}
-                statusLabel={statusCopy(detail.status).label}
-                statusTitle={statusCopy(detail.status).description}
-                cvLabel={t("ficha.cv")}
-                cvDownload={t("ficha.cvDownload")}
-                cvNotReady={t("ficha.cvNotReady")}
-                jobs={jobs}
-                jobLabel={t("ficha.job")}
-                jobNone={t("ficha.jobNone")}
-                moveStatusLabel={t("ficha.moveStatus")}
-                statusCopy={statusCopy}
-                jobBusy={jobBusy}
-                onAssignJob={(jobId) => void assignJob(detail.id, jobId)}
-                onMoveStatus={(status) => requestMove(detail.id, status)}
-              />
-            ) : null}
+          <Stage show={Boolean(detail) && detailPhase === "ready"}>
+            <div
+              className="dialog-candidate-scroll-fade"
+              data-fade-bottom={fichaFades.fadeBottom ? "true" : "false"}
+              data-fade-right={fichaFades.fadeRight ? "true" : "false"}
+            >
+              <div ref={fichaScrollRef} className="dialog-candidate-body">
+                {detail ? (
+                  <FichaBody
+                    detail={detail}
+                    unnamed={unnamed}
+                    statusLabel={statusCopy(detail.status).label}
+                    statusTitle={statusCopy(detail.status).description}
+                    cvLabel={t("ficha.cv")}
+                    cvDownload={t("ficha.cvDownload")}
+                    cvNotReady={t("ficha.cvNotReady")}
+                    cvDropHint={t("ficha.cvDropHint")}
+                    cvDropActive={t("ficha.cvDropActive")}
+                    cvReplace={t("ficha.cvReplace")}
+                    cvUploading={t("ficha.cvUploading")}
+                    jobs={jobs}
+                    jobLabel={t("ficha.job")}
+                    jobNone={t("ficha.jobNone")}
+                    jobSearch={t("ficha.jobSearch")}
+                    jobEmpty={t("ficha.jobEmpty")}
+                    jobUnavailable={t("ficha.jobUnavailable")}
+                    firstNameLabel={t("ficha.firstName")}
+                    lastNameLabel={t("ficha.lastName")}
+                    salaryLabel={t("ficha.salary")}
+                    salaryPlaceholder={t("ficha.salaryPlaceholder")}
+                    currencyLabel={t("ficha.currency")}
+                    notesLabel={t("ficha.notes")}
+                    notesPlaceholder={t("ficha.notesPlaceholder")}
+                    jobBusy={jobBusy}
+                    profileBusy={profileBusy}
+                    cvBusy={cvBusy}
+                    onAssignJob={(jobId) => void assignJob(detail.id, jobId)}
+                    onSaveProfile={(fields) => void saveFichaProfile(detail.id, fields)}
+                    onUploadCv={(file) => void uploadFichaCv(detail.id, file)}
+                  />
+                ) : null}
+              </div>
+            </div>
           </Stage>
-          <DialogFooter className="mt-0 shrink-0">
-            <Button type="button" variant="outline" data-action="close-ficha" autoFocus onClick={closeFicha}>
-              {t("common.close")}
+          <DialogFooter className="ficha-footer shrink-0 sm:justify-between">
+            <Button
+              type="button"
+              variant="destructive"
+              data-action="delete-contact"
+              disabled={deleteBusy || detailPhase !== "ready" || !detail}
+              onClick={() => setDeleteConfirmOpen(true)}
+            >
+              <Trash2Icon aria-hidden="true" />
+              {t("ficha.deleteContact")}
             </Button>
+            <div className="ficha-footer-actions">
+              <Button type="button" variant="outline" data-action="close-ficha" onClick={closeFicha}>
+                {t("common.close")}
+              </Button>
+              <Button
+                type="submit"
+                form="ficha-profile-form"
+                data-action="save-ficha-profile"
+                disabled={profileBusy || detailPhase !== "ready" || !detail}
+                autoFocus={detailPhase === "ready"}
+              >
+                {t("ficha.saveProfile")}
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={deleteConfirmOpen} onOpenChange={(open) => { if (!deleteBusy) setDeleteConfirmOpen(open); }}>
+        <AlertDialogContent data-dialog="delete-contact" size="default">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("ficha.deleteTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("ficha.deleteWarning")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-action="cancel-delete-contact" disabled={deleteBusy}>
+              {t("common.cancel")}
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              data-action="confirm-delete-contact"
+              disabled={deleteBusy}
+              onClick={() => void permanentlyDeleteContact()}
+            >
+              {deleteBusy ? t("ficha.deleteBusy") : t("ficha.deleteConfirm")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={discardOpen} onOpenChange={closeDiscard}>
         <DialogContent className="dialog dialog-discard sm:max-w-md" showCloseButton={false} data-dialog="discard">
@@ -622,6 +1096,73 @@ export function Board() {
               </Button>
               <Button type="submit" variant="destructive" data-action="confirm-discard">
                 {t("discard.confirm")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent className="dialog dialog-invite sm:max-w-md" showCloseButton={false} data-dialog="create-candidate">
+          <form
+            className="contents"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = new FormData(event.currentTarget);
+              const firstName = String(form.get("firstName") ?? "").trim();
+              const lastName = String(form.get("lastName") ?? "").trim();
+              const email = String(form.get("email") ?? "").trim();
+              const phone = String(form.get("phone") ?? "").trim();
+              if (!firstName || !lastName || !email) return;
+              setCreatePhase("loading");
+              void fetch("/api/candidates", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ firstName, lastName, email, phone: phone || undefined }),
+              }).then(async (response) => {
+                if (!response.ok) {
+                  setCreatePhase("error");
+                  sileo.error({ title: t("createCandidate.error") });
+                  return;
+                }
+                sileo.success({ title: t("createCandidate.created") });
+                setCreateOpen(false);
+                setCreatePhase("idle");
+                await load();
+              }).catch(() => {
+                setCreatePhase("error");
+                sileo.error({ title: t("createCandidate.error") });
+              });
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle data-dialog-title="create-candidate">{t("createCandidate.title")}</DialogTitle>
+              <DialogDescription>{t("createCandidate.description")}</DialogDescription>
+            </DialogHeader>
+            <div className="dialog-invite-body" style={{ height: "auto", maxHeight: "none" }}>
+              <label className="field">
+                {t("createCandidate.firstName")}
+                <Input name="firstName" data-field="create-first-name" autoComplete="given-name" required autoFocus />
+              </label>
+              <label className="field">
+                {t("createCandidate.lastName")}
+                <Input name="lastName" data-field="create-last-name" autoComplete="family-name" required />
+              </label>
+              <label className="field">
+                {t("createCandidate.email")}
+                <Input name="email" type="email" data-field="create-email" autoComplete="email" required />
+              </label>
+              <label className="field">
+                {t("createCandidate.phone")}
+                <PhoneCountryField name="phone" dataField="create-phone" defaultCountry="MX" />
+              </label>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" data-action="close-create" onClick={() => setCreateOpen(false)}>
+                {t("common.close")}
+              </Button>
+              <Button type="submit" data-action="submit-create" disabled={createPhase === "loading"}>
+                {t("createCandidate.submit")}
               </Button>
             </DialogFooter>
           </form>
@@ -706,18 +1247,34 @@ function BoardSkeleton() {
       {boardColumns.map((column) => (
         <section
           key={column.id}
-          className={cn(kanbanBoardColumnClassNames, "column", "h-full")}
+          className={cn(kanbanBoardColumnClassNames, "column", "h-full", column.kind === "outcomes" && "column-outcomes")}
           data-status={column.id}
         >
-          <div className="flex items-center justify-between gap-2 px-2 py-1">
-            <Skeleton className="h-4 w-28 shrink-0 rounded-md" />
-            <Skeleton className="h-4 w-6 shrink-0 rounded-md" />
-          </div>
-          <div className="column-cards flex min-h-0 flex-grow flex-col gap-2 overflow-y-auto px-2 py-1">
-            <Skeleton className="card h-[4.75rem] w-full shrink-0 rounded-lg" />
-            <Skeleton className="card h-[4.75rem] w-full shrink-0 rounded-lg" />
-            <Skeleton className="min-h-8 w-full flex-1 rounded-lg" />
-          </div>
+          {column.kind === "outcomes" ? (
+            <div className="outcome-lanes column-cards">
+              {column.statuses.map((status) => (
+                <div key={status} className="outcome-lane" data-status={status}>
+                  <div className="outcome-lane-header">
+                    <Skeleton className="h-3.5 w-24 shrink-0 rounded-md" />
+                    <Skeleton className="h-3.5 w-5 shrink-0 rounded-md" />
+                  </div>
+                  <div className="outcome-lane-cards" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-2 px-2 py-1">
+                <Skeleton className="h-4 w-28 shrink-0 rounded-md" />
+                <Skeleton className="h-4 w-6 shrink-0 rounded-md" />
+              </div>
+              <div className="column-cards flex min-h-0 flex-grow flex-col gap-2 overflow-y-auto px-2 py-1">
+                <Skeleton className="card h-[4.75rem] w-full shrink-0 rounded-lg" />
+                <Skeleton className="card h-[4.75rem] w-full shrink-0 rounded-lg" />
+                <Skeleton className="min-h-8 w-full flex-1 rounded-lg" />
+              </div>
+            </>
+          )}
         </section>
       ))}
     </div>
@@ -727,6 +1284,9 @@ function BoardSkeleton() {
 function BoardColumn({
   column,
   candidates,
+  jobs,
+  jobTagNone,
+  jobTagLabel,
   unnamed,
   viewFicha,
   openFichaLabel,
@@ -737,6 +1297,9 @@ function BoardColumn({
 }: {
   column: BoardColumnDef;
   candidates: Candidate[];
+  jobs: Job[];
+  jobTagNone: string;
+  jobTagLabel: (job: string) => string;
   unnamed: string;
   viewFicha: string;
   openFichaLabel: (name: string) => string;
@@ -750,6 +1313,9 @@ function BoardColumn({
       <OutcomesColumn
         column={column}
         candidates={candidates}
+        jobs={jobs}
+        jobTagNone={jobTagNone}
+        jobTagLabel={jobTagLabel}
         unnamed={unnamed}
         viewFicha={viewFicha}
         openFichaLabel={openFichaLabel}
@@ -803,6 +1369,9 @@ function BoardColumn({
           >
             <CandidateCard
               candidate={candidate}
+              jobs={jobs}
+              jobTagNone={jobTagNone}
+              jobTagLabel={jobTagLabel}
               unnamed={unnamed}
               viewFicha={viewFicha}
               openFichaLabel={openFichaLabel}
@@ -820,6 +1389,9 @@ function BoardColumn({
 function OutcomesColumn({
   column,
   candidates,
+  jobs,
+  jobTagNone,
+  jobTagLabel,
   unnamed,
   viewFicha,
   openFichaLabel,
@@ -830,6 +1402,9 @@ function OutcomesColumn({
 }: {
   column: Extract<BoardColumnDef, { kind: "outcomes" }>;
   candidates: Candidate[];
+  jobs: Job[];
+  jobTagNone: string;
+  jobTagLabel: (job: string) => string;
   unnamed: string;
   viewFicha: string;
   openFichaLabel: (name: string) => string;
@@ -853,22 +1428,12 @@ function OutcomesColumn({
     <KanbanBoardColumn
       columnId={column.id}
       className="column column-outcomes"
-      aria-label={column.label}
+      aria-label={column.description}
       data-status={column.id}
       onDropOverColumn={() => {
         /* Drop onto a Hired / Rejected / On Hold lane instead. */
       }}
     >
-      <KanbanBoardColumnHeader title={column.description}>
-        <KanbanBoardColumnTitle columnId={column.id}>
-          <KanbanColorCircle color={column.color} />
-          <span className="column-title-stack">
-            <span>{column.label}</span>
-            {column.subtitle ? <span className="column-subtitle">{column.subtitle}</span> : null}
-          </span>
-        </KanbanBoardColumnTitle>
-        <span className="count">{candidates.length}</span>
-      </KanbanBoardColumnHeader>
       <div className="outcome-lanes column-cards">
         {lanes.map((lane) => (
           <OutcomeLane
@@ -879,6 +1444,9 @@ function OutcomesColumn({
             description={lane.meta.description}
             color={lane.meta.color}
             candidates={lane.items}
+            jobs={jobs}
+            jobTagNone={jobTagNone}
+            jobTagLabel={jobTagLabel}
             unnamed={unnamed}
             viewFicha={viewFicha}
             openFichaLabel={openFichaLabel}
@@ -900,6 +1468,9 @@ function OutcomeLane({
   description,
   color,
   candidates,
+  jobs,
+  jobTagNone,
+  jobTagLabel,
   unnamed,
   viewFicha,
   openFichaLabel,
@@ -914,6 +1485,9 @@ function OutcomeLane({
   description: string;
   color: NonNullable<ReturnType<typeof statusColumn>>["color"];
   candidates: Candidate[];
+  jobs: Job[];
+  jobTagNone: string;
+  jobTagLabel: (job: string) => string;
   unnamed: string;
   viewFicha: string;
   openFichaLabel: (name: string) => string;
@@ -980,6 +1554,9 @@ function OutcomeLane({
             <CandidateCard
               candidate={candidate}
               showStatusChip
+              jobs={jobs}
+              jobTagNone={jobTagNone}
+              jobTagLabel={jobTagLabel}
               unnamed={unnamed}
               viewFicha={viewFicha}
               openFichaLabel={openFichaLabel}
@@ -997,6 +1574,9 @@ function OutcomeLane({
 function CandidateCard({
   candidate,
   showStatusChip = false,
+  jobs,
+  jobTagNone,
+  jobTagLabel,
   unnamed,
   viewFicha,
   openFichaLabel,
@@ -1006,6 +1586,9 @@ function CandidateCard({
 }: {
   candidate: Candidate;
   showStatusChip?: boolean;
+  jobs: Job[];
+  jobTagNone: string;
+  jobTagLabel: (job: string) => string;
   unnamed: string;
   viewFicha: string;
   openFichaLabel: (name: string) => string;
@@ -1018,6 +1601,11 @@ function CandidateCard({
   const name = labelOf(candidate, unnamed);
   const base = statusColumn(candidate.status);
   const meta = base ? { ...base, ...statusCopy(candidate.status) } : undefined;
+  const job = candidate.jobId
+    ? jobs.find((item) => item.id === candidate.jobId)
+    : undefined;
+  const jobTitle = job?.title?.trim() || "";
+  const hasJob = Boolean(jobTitle);
 
   function onCardClick() {
     onOpen(candidate.id);
@@ -1074,6 +1662,15 @@ function CandidateCard({
             <KanbanBoardCardDescription>
               {candidate.summary || candidate.channel}
             </KanbanBoardCardDescription>
+            <Badge
+              variant={hasJob ? "secondary" : "outline"}
+              className={cn("card-job-tag", !hasJob && "card-job-tag-empty")}
+              data-job-tag={hasJob ? "assigned" : "none"}
+              title={hasJob ? jobTagLabel(jobTitle) : jobTagNone}
+              aria-label={hasJob ? jobTagLabel(jobTitle) : jobTagNone}
+            >
+              {hasJob ? jobTitle : jobTagNone}
+            </Badge>
             {showStatusChip && isOutcomeStatus(candidate.status) ? (
               <StatusChip
                 status={candidate.status}

@@ -129,18 +129,17 @@
   --panel: var(--card);
   --raised: var(--muted);
   --accent-ink: var(--primary-foreground);
-  --status-sourcing: #6b7280;
-  --status-contacted: #0e7490;
-  --status-interested: #2f6b45;
-  --status-screening: #8a5a10;
-  --status-hr_interview: #2f5f8a;
-  --status-technical_interview: #4338ca;
-  --status-hiring_manager: #6b4f8a;
-  --status-final_interview: #7c3aed;
-  --status-offer: #be185d;
-  --status-hired: #0f766e;
-  --status-rejected: #c73e3a;
-  --status-on_hold: #78716c;
+  /* Pipeline ramp: orange → yellow → green; terminal outcomes aside */
+  --status-sourcing: #c2410c;
+  --status-interested: #ea580c;
+  --status-screening: #d97706;
+  --status-hr_interview: #ca8a04;
+  --status-technical_interview: #a3b21a;
+  --status-final_interview: #65a30d;
+  --status-offer: #16a34a;
+  --status-hired: #15803d;
+  --status-rejected: #dc2626;
+  --status-on_hold: #7c3aed;
   --veil: rgb(26 31 46 / 48%);
   --disabled: #737373;
   --skeleton-tone: color-mix(in oklab, var(--foreground) 12%, var(--card));
@@ -537,6 +536,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font: inherit;
 }
 
+.settings-field.ficha-job [data-slot="popover-trigger"],
+.settings-field.ficha-job [data-field="candidate-job"] {
+  width: 100%;
+  justify-content: space-between;
+}
+
 .settings-field textarea {
   min-height: 4.5rem;
   resize: vertical;
@@ -634,6 +639,50 @@ h2 { font-size: var(--text-md); }
 .lede { color: var(--muted-foreground); margin: 0 0 1rem; }
 
 /* shadcn-kanban-board: fill desk height; columns side-by-side with x-scroll */
+.board-scroll {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+}
+
+.board-scroll::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2.5rem;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out, ease);
+  background: linear-gradient(to right, transparent, var(--background));
+}
+
+.board-scroll[data-fade-right="true"]::after {
+  opacity: 1;
+}
+
+.board-scroll::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 2.5rem;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out, ease);
+  background: linear-gradient(to left, transparent, var(--background));
+}
+
+.board-scroll[data-fade-left="true"]::before {
+  opacity: 1;
+}
+
 .board.board {
   display: flex;
   flex-direction: row;
@@ -685,12 +734,10 @@ h2 { font-size: var(--text-md); }
 }
 
 .column[data-status="sourcing"] { --status-tone: var(--status-sourcing); }
-.column[data-status="contacted"] { --status-tone: var(--status-contacted); }
 .column[data-status="interested"] { --status-tone: var(--status-interested); }
 .column[data-status="screening"] { --status-tone: var(--status-screening); }
 .column[data-status="hr_interview"] { --status-tone: var(--status-hr_interview); }
 .column[data-status="technical_interview"] { --status-tone: var(--status-technical_interview); }
-.column[data-status="hiring_manager"] { --status-tone: var(--status-hiring_manager); }
 .column[data-status="final_interview"] { --status-tone: var(--status-final_interview); }
 .column[data-status="offer"] { --status-tone: var(--status-offer); }
 .column[data-status="hired"] { --status-tone: var(--status-hired); }
@@ -698,6 +745,7 @@ h2 { font-size: var(--text-md); }
 .column[data-status="on_hold"] { --status-tone: var(--status-on_hold); }
 .column[data-status="outcomes"] {
   --status-tone: var(--muted-foreground);
+  --outcome-card-slot: 5.25rem;
   flex-basis: 18rem;
   width: 18rem;
   min-width: 18rem;
@@ -709,12 +757,10 @@ h2 { font-size: var(--text-md); }
 }
 
 .card[data-status="sourcing"] { --status-tone: var(--status-sourcing); }
-.card[data-status="contacted"] { --status-tone: var(--status-contacted); }
 .card[data-status="interested"] { --status-tone: var(--status-interested); }
 .card[data-status="screening"] { --status-tone: var(--status-screening); }
 .card[data-status="hr_interview"] { --status-tone: var(--status-hr_interview); }
 .card[data-status="technical_interview"] { --status-tone: var(--status-technical_interview); }
-.card[data-status="hiring_manager"] { --status-tone: var(--status-hiring_manager); }
 .card[data-status="final_interview"] { --status-tone: var(--status-final_interview); }
 .card[data-status="offer"] { --status-tone: var(--status-offer); }
 .card[data-status="hired"] { --status-tone: var(--status-hired); }
@@ -732,12 +778,10 @@ h2 { font-size: var(--text-md); }
 }
 
 .status-chip[data-status="sourcing"] { --status-tone: var(--status-sourcing); }
-.status-chip[data-status="contacted"] { --status-tone: var(--status-contacted); }
 .status-chip[data-status="interested"] { --status-tone: var(--status-interested); }
 .status-chip[data-status="screening"] { --status-tone: var(--status-screening); }
 .status-chip[data-status="hr_interview"] { --status-tone: var(--status-hr_interview); }
 .status-chip[data-status="technical_interview"] { --status-tone: var(--status-technical_interview); }
-.status-chip[data-status="hiring_manager"] { --status-tone: var(--status-hiring_manager); }
 .status-chip[data-status="final_interview"] { --status-tone: var(--status-final_interview); }
 .status-chip[data-status="offer"] { --status-tone: var(--status-offer); }
 .status-chip[data-status="hired"] { --status-tone: var(--status-hired); }
@@ -766,14 +810,15 @@ h2 { font-size: var(--text-md); }
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0.15rem 0.35rem 0.35rem;
+  padding: 0.35rem;
 }
 
 .outcome-lane {
   --status-tone: var(--muted-foreground);
   display: flex;
   flex-direction: column;
-  min-height: 4.5rem;
+  flex: 1 1 0;
+  min-height: calc(2.1rem + 2 * var(--outcome-card-slot, 5.25rem));
   border-radius: 0.55rem;
   border: 1px solid color-mix(in oklab, var(--status-tone) 28%, var(--border));
   background: color-mix(in oklab, var(--status-tone) 8%, var(--background));
@@ -807,7 +852,8 @@ h2 { font-size: var(--text-md); }
 }
 
 .outcome-lane-cards {
-  min-height: 1.5rem;
+  flex: 1 1 auto;
+  min-height: calc(2 * var(--outcome-card-slot, 5.25rem));
   padding-bottom: 0.25rem;
 }
 
@@ -817,6 +863,21 @@ h2 { font-size: var(--text-md); }
   font-size: 0.65rem;
   min-height: 1.35rem;
   padding-inline: 0.5rem;
+}
+
+.card-job-tag {
+  margin-top: 0.35rem;
+  max-width: 100%;
+  font-size: 0.65rem;
+  min-height: 1.35rem;
+  padding-inline: 0.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-job-tag-empty {
+  color: var(--muted-foreground);
+  border-style: dashed;
 }
 
 .status-chip-dot {
@@ -878,6 +939,13 @@ button.status-chip[aria-pressed="true"] .status-chip-dot {
   }
 }
 
+.ficha-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
 .ficha-head {
   display: flex;
   flex-wrap: wrap;
@@ -903,13 +971,101 @@ button.status-chip[aria-pressed="true"] .status-chip-dot {
   flex-shrink: 0;
 }
 
+.ficha-profile {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.ficha-name-row,
+.ficha-salary-row {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 480px) {
+  .ficha-name-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .ficha-salary-row {
+    grid-template-columns: minmax(0, 1.4fr) minmax(7rem, 0.8fr);
+    align-items: end;
+  }
+}
+
+.ficha-salary-currency select {
+  cursor: pointer;
+}
+
 .ficha-cv {
   margin-top: 0.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
 }
 
 .ficha-cv-empty {
   margin: 0;
   color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.ficha-cv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.ficha-cv-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  width: 100%;
+  min-height: 5.5rem;
+  padding: 0.85rem 1rem;
+  border: 1.5px dashed color-mix(in oklab, var(--border) 85%, var(--muted-foreground));
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--muted) 35%, transparent);
+  color: var(--muted-foreground);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.ficha-cv-drop:hover:not(:disabled),
+.ficha-cv-drop:focus-visible {
+  border-color: color-mix(in oklab, var(--ring) 55%, var(--border));
+  color: var(--foreground);
+  outline: none;
+}
+
+.ficha-cv-drop[data-active="true"] {
+  border-color: var(--ring);
+  background: color-mix(in oklab, var(--ring) 12%, transparent);
+  color: var(--foreground);
+}
+
+.ficha-cv-drop:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.ficha-cv-drop-icon {
+  opacity: 0.85;
+}
+
+.ficha-cv-drop-label {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.35;
 }
 
 .card-identity {
@@ -1134,7 +1290,7 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
 
 .moves { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.8rem; }
 
-.skeleton[aria-busy="true"] :is(h1, h2, p, .card, .mastra-node) {
+.skeleton[aria-busy="true"] :is(h1, h2, p, .card, .langgraph-node) {
   color: transparent;
   background: var(--skeleton-tone);
   border-color: transparent;
@@ -1142,7 +1298,7 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
   user-select: none;
 }
 
-.skeleton[aria-busy="true"] .mastra-node :is(span, strong, p) {
+.skeleton[aria-busy="true"] .langgraph-node :is(span, strong, p) {
   color: transparent;
   background: transparent;
 }
@@ -1357,12 +1513,10 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
 }
 
 .side[data-status="sourcing"] { --status-tone: var(--status-sourcing); }
-.side[data-status="contacted"] { --status-tone: var(--status-contacted); }
 .side[data-status="interested"] { --status-tone: var(--status-interested); }
 .side[data-status="screening"] { --status-tone: var(--status-screening); }
 .side[data-status="hr_interview"] { --status-tone: var(--status-hr_interview); }
 .side[data-status="technical_interview"] { --status-tone: var(--status-technical_interview); }
-.side[data-status="hiring_manager"] { --status-tone: var(--status-hiring_manager); }
 .side[data-status="final_interview"] { --status-tone: var(--status-final_interview); }
 .side[data-status="offer"] { --status-tone: var(--status-offer); }
 .side[data-status="hired"] { --status-tone: var(--status-hired); }
@@ -1584,6 +1738,8 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
   max-height: none;
   max-width: 100%;
   overflow: auto;
+  /* Room above the first bubble so it is not flush with the header. */
+  padding-top: 1rem;
 }
 
 .side-thread > * { flex-shrink: 0; }
@@ -1730,6 +1886,12 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
   overscroll-behavior: contain;
 }
 
+/* Footer supplies bottom padding; avoid double gap with content padding. */
+.dialog:has([data-slot="dialog-footer"]) {
+  padding-bottom: 0;
+  overflow: hidden;
+}
+
 .dialog-candidate {
   max-height: min(84vh, 40rem);
   max-width: min(36rem, calc(100% - 2rem));
@@ -1737,11 +1899,80 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
 }
 
 .dialog-candidate-body {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   max-height: min(60vh, 26rem);
   max-width: 100%;
   overflow: auto;
+}
+
+.dialog-candidate-body::after {
+  content: "";
+  pointer-events: none;
+  position: sticky;
+  display: block;
+  float: right;
+  clear: both;
+  margin-top: -2.5rem;
+  height: 2.5rem;
+  width: 100%;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out, ease);
+  background: linear-gradient(to bottom, transparent, var(--card, var(--background)));
+}
+
+.dialog-candidate-body[data-fade-bottom="true"]::after {
+  opacity: 1;
+}
+
+.dialog-candidate-scroll-fade {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: min(60vh, 26rem);
+  max-width: 100%;
+}
+
+.dialog-candidate-scroll-fade > .dialog-candidate-body {
+  max-height: 100%;
+  height: 100%;
+}
+
+.dialog-candidate-scroll-fade::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.75rem;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out, ease);
+  background: linear-gradient(to bottom, transparent, var(--card, var(--background)));
+}
+
+.dialog-candidate-scroll-fade[data-fade-bottom="true"]::after {
+  opacity: 1;
+}
+
+.dialog-candidate-scroll-fade::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2rem;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out, ease);
+  background: linear-gradient(to right, transparent, var(--card, var(--background)));
+}
+
+.dialog-candidate-scroll-fade[data-fade-right="true"]::before {
+  opacity: 1;
 }
 
 .dialog-candidate-body:has(.ficha-skeleton) {
@@ -1751,8 +1982,8 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
 .dialog-discard {
   width: min(28rem, calc(100% - 2rem));
   max-width: min(28rem, calc(100% - 2rem));
-  max-height: min(48vh, 16rem);
-  overflow: auto;
+  max-height: min(56vh, 20rem);
+  grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
 .dialog-invite {
@@ -2075,7 +2306,7 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
   .dialog[open]::backdrop { animation: veil-in var(--dur-short) var(--ease-out) forwards; }
   .dialog.is-leaving::backdrop { animation: veil-out var(--dur-short) var(--ease-out) forwards; }
 
-  .skeleton[aria-busy="true"] :is(h1, h2, p, .card, .mastra-node) {
+  .skeleton[aria-busy="true"] :is(h1, h2, p, .card, .langgraph-node) {
     background-image: linear-gradient(110deg, transparent 0%, var(--skeleton-highlight) 50%, transparent 100%);
     background-size: 200% 100%;
     animation: shimmer 1.8s linear infinite;
@@ -2088,12 +2319,12 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
     --skeleton-highlight: GrayText;
   }
 
-  .skeleton[aria-busy="true"] :is(h1, h2, p, .card, .mastra-node, button) {
+  .skeleton[aria-busy="true"] :is(h1, h2, p, .card, .langgraph-node, button) {
     forced-color-adjust: none;
   }
 }
 
-.mastra-canvas {
+.langgraph-canvas {
   height: min(70vh, 40rem);
   max-height: min(70vh, 40rem);
   max-width: 100%;
@@ -2119,7 +2350,7 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
 }
 
 /* Match dagre LR: nodesep 36 / ranksep 64, node 240×88 */
-.mastra-skel-track {
+.langgraph-skel-track {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -2131,11 +2362,11 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
   padding: 1.25rem 1.5rem;
 }
 
-.mastra-skel-track .mastra-node {
+.langgraph-skel-track .langgraph-node {
   flex: 0 0 auto;
 }
 
-.mastra-node {
+.langgraph-node {
   width: 240px;
   max-width: 240px;
   height: 88px;
@@ -2149,21 +2380,21 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
   overflow: auto;
 }
 
-.mastra-node span {
+.langgraph-node span {
   display: block;
   color: var(--primary);
   font-size: var(--text-xs);
 }
 
-.mastra-node strong { display: block; font-size: var(--text-sm); }
+.langgraph-node strong { display: block; font-size: var(--text-sm); }
 
-.mastra-node p {
+.langgraph-node p {
   margin: 0.2rem 0 0;
   color: var(--muted-foreground);
   font-size: var(--text-xs);
 }
 
-.mastra-node.kind-dowhile { border-color: var(--primary); }
+.langgraph-node.kind-dowhile { border-color: var(--primary); }
 
 @keyframes shimmer {
   from { background-position: 100% 0; }
@@ -2290,26 +2521,26 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
 }
 
 /* Parsed outside @layer for region cap tests */
-.mastra-canvas {
+.langgraph-canvas {
   overflow: auto;
 }
 
-.mastra-canvas .react-flow,
-.mastra-canvas .react-flow__edge-text,
-.mastra-canvas .react-flow__attribution,
-.mastra-canvas .react-flow__node-input,
-.mastra-canvas .react-flow__node-default,
-.mastra-canvas .react-flow__node-output,
-.mastra-canvas .react-flow__node-group {
+.langgraph-canvas .react-flow,
+.langgraph-canvas .react-flow__edge-text,
+.langgraph-canvas .react-flow__attribution,
+.langgraph-canvas .react-flow__node-input,
+.langgraph-canvas .react-flow__node-default,
+.langgraph-canvas .react-flow__node-output,
+.langgraph-canvas .react-flow__node-group {
   font-family: inherit;
 }
 
-.mastra-canvas .react-flow__edge-text,
-.mastra-canvas .react-flow__attribution,
-.mastra-canvas .react-flow__node-input,
-.mastra-canvas .react-flow__node-default,
-.mastra-canvas .react-flow__node-output,
-.mastra-canvas .react-flow__node-group {
+.langgraph-canvas .react-flow__edge-text,
+.langgraph-canvas .react-flow__attribution,
+.langgraph-canvas .react-flow__node-input,
+.langgraph-canvas .react-flow__node-default,
+.langgraph-canvas .react-flow__node-output,
+.langgraph-canvas .react-flow__node-group {
   font-size: var(--text-xs);
 }
 
@@ -2414,18 +2645,16 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
   --sidebar-accent-foreground: oklch(0.9851 0 0);
   --sidebar-border: oklch(0.2809 0 0);
   --sidebar-ring: oklch(0.55 0.14 160 / 0.15);
-  --status-sourcing: #a0a0a0;
-  --status-contacted: #67e8f9;
-  --status-interested: #9dccb0;
-  --status-screening: #e2b15a;
-  --status-hr_interview: #9bb6dc;
-  --status-technical_interview: #a5b4fc;
-  --status-hiring_manager: #c4a8e0;
-  --status-final_interview: #d8b4fe;
-  --status-offer: #f9a8d4;
-  --status-hired: #5eead4;
-  --status-rejected: #ef4444;
-  --status-on_hold: #a8a29e;
+  --status-sourcing: #fb923c;
+  --status-interested: #fdba74;
+  --status-screening: #fbbf24;
+  --status-hr_interview: #facc15;
+  --status-technical_interview: #bef264;
+  --status-final_interview: #86efac;
+  --status-offer: #4ade80;
+  --status-hired: #22c55e;
+  --status-rejected: #f87171;
+  --status-on_hold: #c084fc;
   --veil: rgb(0 0 0 / 62%);
   --disabled: #8a8a8a;
   color-scheme: dark;

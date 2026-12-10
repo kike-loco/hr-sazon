@@ -102,6 +102,26 @@ test("chat qualifies, drag moves the card, and a bad token stays shut", async ({
   await expect(page.locator('[data-page-title="profile"]')).toBeVisible();
 });
 
+test("ficha can permanently delete a contact after warning", async ({ page }) => {
+  await login(page);
+  await page.locator('[data-action="invite"]').click();
+  await page.locator('[data-field="invite-phone-country"]').selectOption("ES");
+  await page.locator('[data-field="invite-phone"]').fill("600444333");
+  await page.locator('[data-action="send-invite"]').click();
+  await expect(page.getByRole("button", { name: /\+34600444333/ })).toBeVisible();
+  await page.locator('[data-action="close-invite"]').click();
+
+  const card = page.getByRole("button", { name: /\+34600444333/ }).first();
+  await card.click();
+  await expect(page.locator("aside.side")).toBeVisible();
+  await page.locator('[data-action="view-ficha"]').first().click();
+  await expect(page.locator('[data-action="delete-contact"]')).toBeVisible();
+  await page.locator('[data-action="delete-contact"]').click();
+  await expect(page.locator('[data-dialog="delete-contact"]')).toBeVisible();
+  await page.locator('[data-action="confirm-delete-contact"]').click();
+  await expect(page.getByRole("button", { name: /\+34600444333/ })).toHaveCount(0);
+});
+
 test("moving to screening without a job is rejected", async ({ page, request }) => {
   await login(page);
   await page.locator('[data-action="invite"]').click();

@@ -1,9 +1,21 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { isStatus, type Status } from "@sazon/screening";
+import {
+  isSalaryCurrency,
+  isStatus,
+  type Profile,
+  type SalaryCurrency,
+  type Status,
+} from "@sazon/screening";
 import { readSession } from "@/lib/auth";
 import { requiresDiscardReason } from "@/lib/status";
-import { assignCandidateJob, getCandidate, moveCandidate } from "@/lib/store";
+import {
+  assignCandidateJob,
+  deleteCandidate,
+  getCandidate,
+  moveCandidate,
+  updateCandidateFicha,
+} from "@/lib/store";
 
 async function owned(id: string) {
   const session = await readSession((await cookies()).get("hr_session")?.value);
@@ -15,11 +27,27 @@ async function owned(id: string) {
   return { candidate };
 }
 
+function assignErrorResponse(error: "missing" | "job_unavailable") {
+  if (error === "job_unavailable") {
+    return NextResponse.json({ error: "job_unavailable" }, { status: 400 });
+  }
+  return NextResponse.json({ error: "missing" }, { status: 404 });
+}
+
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   const found = await owned(id);
   if (found.error) return found.error;
   return NextResponse.json({ candidate: found.candidate });
+}
+
+export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+  const { id } = await context.params;
+  const found = await owned(id);
+  if (found.error) return found.error;
+  const result = await deleteCandidate(id);
+  if (!result.ok) return NextResponse.json({ error: "missing" }, { status: 404 });
+  return NextResponse.json({ ok: true });
 }
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -30,13 +58,63 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     status?: Status;
     manualReason?: string;
     jobId?: string | null;
+    firstName?: string;
+    lastName?: string;
+    notes?: string;
+    salaryExpectation?: number | string | null;
+    salaryCurrency?: SalaryCurrency | string | null;
   };
 
-  if ("jobId" in body && body.status === undefined) {
+  if ("jobId" in body && body.status === undefined
+    && body.firstName === undefined && body.lastName === undefined
+    && body.notes === undefined && body.salaryExpectation === undefined
+    && body.salaryCurrency === undefined) {
     const jobId = body.jobId === null || body.jobId === "" ? null : String(body.jobId);
-    const candidate = await assignCandidateJob(id, jobId);
-    if (!candidate) return NextResponse.json({ error: "missing" }, { status: 404 });
-    return NextResponse.json({ candidate });
+    const assigned = await assignCandidateJob(id, jobId);
+    if (!assigned.ok) return assignErrorResponse(assigned.error);
+    return NextResponse.json({ candidate: assigned.candidate });
+  }
+
+  const fichaPatch: Partial<Profile> = {};
+  let hasFicha = false;
+  if (body.firstName !== undefined) {
+    fichaPatch.firstName = String(body.firstName);
+    hasFicha = true;
+  }
+  if (body.lastName !== undefined) {
+    fichaPatch.lastName = String(body.lastName);
+    hasFicha = true;
+  }
+  if (body.notes !== undefined) {
+    fichaPatch.notes = String(body.notes);
+    hasFicha = true;
+  }
+  if (body.salaryExpectation !== undefined) {
+    if (body.salaryExpectation === null || body.salaryExpectation === "") {
+      fichaPatch.salaryExpectation = undefined;
+    } else {
+      const amount = Number(body.salaryExpectation);
+      if (!Number.isFinite(amount) || amount < 0) {
+        return NextResponse.json({ error: "salary" }, { status: 400 });
+      }
+      fichaPatch.salaryExpectation = amount;
+    }
+    hasFicha = true;
+  }
+  if (body.salaryCurrency !== undefined) {
+    if (body.salaryCurrency === null || body.salaryCurrency === "") {
+      fichaPatch.salaryCurrency = undefined;
+    } else if (!isSalaryCurrency(body.salaryCurrency)) {
+      return NextResponse.json({ error: "currency" }, { status: 400 });
+    } else {
+      fichaPatch.salaryCurrency = body.salaryCurrency;
+    }
+    hasFicha = true;
+  }
+  if (hasFicha && body.status === undefined) {
+    const updated = await updateCandidateFicha(id, fichaPatch);
+    if (!updated.ok) return NextResponse.json({ error: "missing" }, { status: 404 });
+    return NextResponse.json({ candidate: updated.candidate });
   }
 
   if (!body.status || !isStatus(body.status)) {
@@ -48,7 +126,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   if ("jobId" in body) {
     const jobId = body.jobId === null || body.jobId === "" ? null : String(body.jobId);
     const withJob = await assignCandidateJob(id, jobId);
-    if (!withJob) return NextResponse.json({ error: "missing" }, { status: 404 });
+    if (!withJob.ok) return assignErrorResponse(withJob.error);
   }
   const result = await moveCandidate(id, body.status, body.manualReason?.trim());
   if (!result.ok) {
