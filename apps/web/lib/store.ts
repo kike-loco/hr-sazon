@@ -125,6 +125,32 @@ async function save(candidate: Candidate) {
   await writeAll(candidates);
 }
 
+async function deleteCandidatesById(ids: string[]) {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (!unique.length) return;
+  if (!dgraphConfigured()) {
+    const keep = new Set(unique);
+    const next = (await readAll()).filter((item) => !keep.has(item.id));
+    await writeAll(next);
+    return;
+  }
+  await ensureSchema();
+  const responseIds = await dgraphFetch("/query", {
+    method: "POST",
+    headers: { "content-type": "application/dql" },
+    body: "{ q(func: type(Candidate)) { uid id: Candidate.id } }",
+  });
+  const listed = (await responseIds.json()) as { data?: { q?: { uid: string; id: string }[] } };
+  const uids = (listed.data?.q ?? []).filter((row) => unique.includes(row.id)).map((row) => row.uid);
+  if (!uids.length) return;
+  const response = await dgraphFetch("/mutate?commitNow=true", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ delete: uids.map((uid) => ({ uid })) }),
+  });
+  if (!response.ok) throw new Error(`dgraph delete ${response.status}`);
+}
+
 async function sendWhatsApp(phone: string, text: string, recruiterId?: string): Promise<boolean> {
   if (!recruiterId) return false;
   return bridgeSend(recruiterId, phone, text);
@@ -231,8 +257,11 @@ async function ensureLocalDemoCandidates(recruiterId: string): Promise<void> {
 export async function listCandidates(recruiterId: string): Promise<Candidate[]> {
   await flushInvites();
   await ensureLocalDemoCandidates(recruiterId);
-  return (await readAll())
-    .filter((candidate) => candidate.recruiterId === recruiterId)
+  const all = await readAll();
+  const ghosts = all.filter((candidate) => candidate.recruiterId === recruiterId && isLikelyWaLid(candidate.phone));
+  if (ghosts.length) await deleteCandidatesById(ghosts.map((candidate) => candidate.id));
+  return all
+    .filter((candidate) => candidate.recruiterId === recruiterId && !isLikelyWaLid(candidate.phone))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
@@ -402,13 +431,10 @@ export async function receiveWhatsAppMessage(
   candidate.updatedAt = new Date().toISOString();
   await save(candidate);
   // Drop accidental LID ghost cards for this recruiter (e.g. +508… from @lid).
-  if (all.some((item) => item.recruiterId === owner.recruiterId && isLikelyWaLid(item.phone))) {
-    await writeAll(
-      (await readAll()).filter(
-        (item) => item.recruiterId !== owner.recruiterId || !isLikelyWaLid(item.phone),
-      ),
-    );
-  }
+  const ghostIds = all
+    .filter((item) => item.recruiterId === owner.recruiterId && isLikelyWaLid(item.phone))
+    .map((item) => item.id);
+  if (ghostIds.length) await deleteCandidatesById(ghostIds);
   return candidate;
 }
 
