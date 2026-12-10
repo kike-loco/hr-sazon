@@ -474,7 +474,7 @@ export function RecruiterChat({
                   {t("firstStep")}
                 </p>
                 <WaQrImage
-                  tryReal={!WA_SIM_ON || health.bridge === true}
+                  tryReal={Boolean(health.bridge) && !health.ready}
                   dataUrl={health.dataUrl}
                   payload={health.payload}
                   onKind={onQrKind}
