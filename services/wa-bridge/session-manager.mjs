@@ -193,8 +193,24 @@ export class SessionManager {
       error.code = "bad_request";
       throw error;
     }
-    const result = await session.socket.sendMessage(jid, { text: body });
-    this.remember(session, jid, body, true);
+    // Prefer the JID WhatsApp returns (may be LID / alternate) over a guessed @s.whatsapp.net.
+    const digits = normalizeDigits(to);
+    let target = jid;
+    try {
+      const checked = await session.socket.onWhatsApp(digits);
+      const hit = Array.isArray(checked) ? checked.find((item) => item?.exists && item?.jid) : null;
+      if (hit?.jid) target = hit.jid;
+      else if (Array.isArray(checked) && checked.length && checked.every((item) => item && item.exists === false)) {
+        const error = new Error("not_whatsapp");
+        error.code = "not_whatsapp";
+        throw error;
+      }
+    } catch (error) {
+      if (error?.code === "not_whatsapp") throw error;
+      console.warn("onWhatsApp failed", recruiterId, digits, error?.message ?? error);
+    }
+    const result = await session.socket.sendMessage(target, { text: body });
+    this.remember(session, target, body, true);
     return { ok: true, id: result?.key?.id ?? null, sent: true };
   }
 

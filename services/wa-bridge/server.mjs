@@ -167,6 +167,11 @@ ${img}
         res.end(JSON.stringify({ error: "bad_request" }));
         return;
       }
+      if (code === "not_whatsapp") {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "not_whatsapp" }));
+        return;
+      }
       console.error(error);
       res.writeHead(500, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: "server" }));
