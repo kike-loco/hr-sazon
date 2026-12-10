@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 
 const png = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC",
   "base64",
 );
 
@@ -33,7 +33,7 @@ const server = createServer((req, res) => {
     return;
   }
 
-  const match = path.match(/^\/sessions\/([^/]+)(?:\/(status|qr|conversations|send))?$/);
+  const match = path.match(/^\/sessions\/([^/]+)(?:\/(status|qr|qr\.json|conversations|send))?$/);
   if (!match) {
     res.writeHead(404);
     res.end();
@@ -41,9 +41,17 @@ const server = createServer((req, res) => {
   }
 
   const action = match[2] ?? "status";
-  if (action === "status") {
+  if (action === "status" || action === "qr.json") {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ready: false, pairing: "needed", phone: null }));
+    res.end(
+      JSON.stringify({
+        ready: false,
+        pairing: "needed",
+        phone: null,
+        qr: true,
+        dataUrl: `data:image/png;base64,${png.toString("base64")}`,
+      }),
+    );
     return;
   }
   if (action === "qr") {

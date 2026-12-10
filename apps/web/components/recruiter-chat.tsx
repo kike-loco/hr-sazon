@@ -33,7 +33,12 @@ import { cn } from "@/lib/utils";
 import { startWaLinkTour } from "@/lib/wa-link-tour";
 import { sileo } from "sileo";
 
-type Health = { ready: boolean; bridge: boolean };
+type Health = {
+  ready: boolean;
+  bridge: boolean;
+  pairing?: string;
+  dataUrl?: string | null;
+};
 
 /** Inlined env check — keeps simulate UI out of prod client bundles. */
 const WA_SIM_ON = process.env.NEXT_PUBLIC_ALLOW_WA_SIMULATE === "1";
@@ -91,7 +96,7 @@ export function RecruiterChat({
   const [picked, setPicked] = useState("");
   const [local, setLocal] = useState<Candidate | null>(null);
   const [sendPhase, setSendPhase] = useState<"idle" | "loading" | "error">("idle");
-  const [health, setHealth] = useState<Health>({ ready: false, bridge: false });
+  const [health, setHealth] = useState<Health>({ ready: false, bridge: true, dataUrl: null });
   const [waPhase, setWaPhase] = useState<"loading" | "ready">("loading");
   const [simulated, setSimulated] = useState(false);
   const [qrKind, setQrKind] = useState<"real" | "waiting" | "dummy">("dummy");
@@ -170,7 +175,12 @@ export function RecruiterChat({
       const response = await fetch("/api/wa/status");
       if (!response.ok || stop) return;
       const body = (await response.json()) as Health;
-      setHealth({ ready: body.ready, bridge: body.bridge });
+      setHealth({
+        ready: Boolean(body.ready),
+        bridge: body.bridge !== false,
+        pairing: body.pairing,
+        dataUrl: typeof body.dataUrl === "string" ? body.dataUrl : null,
+      });
       setWaPhase("ready");
     }
     void load();
@@ -428,15 +438,17 @@ export function RecruiterChat({
                   <WhatsAppIcon brand className="qr-lead-wa" />
                   {t("firstStep")}
                 </p>
-                <WaQrImage tryReal={health.bridge && !health.ready} onKind={onQrKind} />
+                <WaQrImage
+                  tryReal={!health.ready}
+                  dataUrl={health.dataUrl}
+                  onKind={onQrKind}
+                />
                 <p className="qr-help">
                   {qrKind === "real"
                     ? t("scanQr")
-                    : qrKind === "waiting"
-                      ? t("bridgeNoQr")
-                      : health.bridge
-                        ? t("bridgeNoQr")
-                        : t("noBridge")}
+                    : health.bridge === false
+                      ? t("noBridge")
+                      : t("bridgeNoQr")}
                 </p>
                 {WA_SIM_ON ? (
                   <button

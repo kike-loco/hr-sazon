@@ -69,10 +69,31 @@ export class SessionManager {
       phone: null,
       chats: new Map(),
       restartTimer: null,
+      generation: 0,
     };
     this.sessions.set(recruiterId, session);
     void this.start(recruiterId);
     return session;
+  }
+
+  async disposeSocket(session) {
+    if (session.restartTimer) {
+      clearTimeout(session.restartTimer);
+      session.restartTimer = null;
+    }
+    const socket = session.socket;
+    session.socket = null;
+    if (!socket) return;
+    try {
+      socket.ev?.removeAllListeners?.();
+    } catch {
+      /* ignore */
+    }
+    try {
+      await socket.end?.(undefined);
+    } catch {
+      /* ignore */
+    }
   }
 
   remember(session, jid, text, fromMe, name) {
@@ -175,16 +196,23 @@ export class SessionManager {
     if (session.starting) return;
     session.starting = true;
     session.ready = false;
+    await this.disposeSocket(session);
+    const generation = (session.generation ?? 0) + 1;
+    session.generation = generation;
     const authDir = this.sessionDir(recruiterId);
     mkdirSync(authDir, { recursive: true });
+
+    const isStale = () => session.generation !== generation;
 
     try {
       if (this.hooks.createSocket) {
         const created = await this.hooks.createSocket({ authDir, recruiterId });
+        if (isStale()) return;
         session.socket = created.socket;
       } else {
         const { state, saveCreds } = await useMultiFileAuthState(authDir);
         const { version } = await fetchLatestBaileysVersion();
+        if (isStale()) return;
         session.socket = makeWASocket({
           version,
           auth: state,
@@ -192,12 +220,15 @@ export class SessionManager {
           printQRInTerminal: false,
           syncFullHistory: false,
           markOnlineOnConnect: false,
+          connectTimeoutMs: 60_000,
+          keepAliveIntervalMs: 25_000,
         });
         session.socket.ev.on("creds.update", saveCreds);
       }
 
       const socket = session.socket;
       socket.ev.on("connection.update", async (update) => {
+        if (isStale()) return;
         if (update.qr) {
           session.qr = update.qr;
           session.ready = false;
@@ -217,6 +248,7 @@ export class SessionManager {
           console.log("wa open", recruiterId, session.phone ?? "");
         }
         if (update.connection === "close") {
+          if (isStale()) return;
           session.ready = false;
           session.starting = false;
           const code = update.lastDisconnect?.error?.output?.statusCode;
@@ -224,18 +256,16 @@ export class SessionManager {
           if (code === DisconnectReason.loggedOut) {
             session.qr = null;
             this.clearAuth(recruiterId);
-            session.restartTimer = setTimeout(() => {
-              void this.start(recruiterId);
-            }, 1500);
-            return;
           }
+          if (session.restartTimer) clearTimeout(session.restartTimer);
           session.restartTimer = setTimeout(() => {
             void this.start(recruiterId);
-          }, 2000);
+          }, code === DisconnectReason.loggedOut ? 1500 : 5000);
         }
       });
 
       socket.ev.on("messages.upsert", async (event) => {
+        if (isStale()) return;
         for (const message of event.messages) {
           const text = message.message?.conversation || message.message?.extendedTextMessage?.text;
           this.remember(session, message.key.remoteJid, text, message.key.fromMe, message.pushName);
@@ -248,6 +278,7 @@ export class SessionManager {
           if (!text || !from) continue;
           try {
             const body = await this.hooks.onInbound(recruiterId, from, String(text));
+            if (isStale() || session.socket !== socket) return;
             if (body?.revoke) {
               await socket.sendMessage(`${from}@s.whatsapp.net`, { text: body.revoke });
             }
@@ -262,7 +293,7 @@ export class SessionManager {
         }
       });
     } catch (error) {
-      session.starting = false;
+      if (!isStale()) session.starting = false;
       console.error("start failed", recruiterId, error);
     }
   }

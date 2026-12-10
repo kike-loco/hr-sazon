@@ -43,11 +43,11 @@ test("whatsapp qr image loads with non-zero pixels", async ({ page }) => {
   expect(width).toBeGreaterThan(0);
 });
 
-test("dummy qr shows when bridge is down and simulate unlocks inbox", async ({ page }) => {
+test("waiting qr shows when bridge has no PNG yet and simulate unlocks inbox", async ({ page }) => {
   await page.route("**/api/wa/status", (route) =>
     route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify({ ready: false, bridge: false }),
+      body: JSON.stringify({ ready: false, bridge: true, dataUrl: null }),
     }),
   );
   await page.route("**/api/wa/qr", (route) => route.fulfill({ status: 404, body: "" }));
@@ -57,7 +57,7 @@ test("dummy qr shows when bridge is down and simulate unlocks inbox", async ({ p
   await page.goto("/candidatos");
 
   await expect(page.locator("#wa-qr")).toBeVisible();
-  await expect(page.locator('#wa-qr [data-qr-dummy="true"]')).toBeVisible();
+  await expect(page.locator('#wa-qr [data-qr-surface="waiting"]')).toBeVisible();
   await expect(page.locator(".driver-popover-hr")).toBeVisible({ timeout: 15_000 });
   await page.locator('[data-action="simulate-wa-link"]').click();
   await expect(page.locator("#wa-qr")).toHaveCount(0);

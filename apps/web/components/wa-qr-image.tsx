@@ -3,34 +3,47 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { DummyQr } from "@/components/dummy-qr";
+import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
 
 type Kind = "real" | "waiting" | "dummy";
 
-const POLL_MS = 2000;
+const POLL_MS = 1500;
 
 /**
- * Prefers a live bridge PNG for the signed-in recruiter session.
- * Shows a waiting surface while the bridge generates QR; dummy only if bridge is unavailable.
+ * Always prefers a live Baileys PNG / data-URL for the signed-in recruiter.
+ * Dummy SVG only when simulation is allowed and the bridge is unreachable.
  */
 export function WaQrImage({
   tryReal,
+  dataUrl,
   onKind,
 }: {
   tryReal: boolean;
+  /** Optional QR data URL from /api/wa/status (qr.json) for instant paint. */
+  dataUrl?: string | null;
   onKind?: (kind: Kind) => void;
 }) {
   const t = useTranslations("a11y");
-  const [src, setSrc] = useState("");
-  const [kind, setKind] = useState<Kind>(tryReal ? "waiting" : "dummy");
+  const [src, setSrc] = useState(dataUrl && tryReal ? dataUrl : "");
+  const [kind, setKind] = useState<Kind>(
+    dataUrl && tryReal ? "real" : tryReal ? "waiting" : ALLOW_WA_SIMULATE ? "dummy" : "waiting",
+  );
 
   useEffect(() => {
     onKind?.(kind);
   }, [kind, onKind]);
 
   useEffect(() => {
+    if (dataUrl && tryReal) {
+      setSrc(dataUrl);
+      setKind("real");
+    }
+  }, [dataUrl, tryReal]);
+
+  useEffect(() => {
     if (!tryReal) {
       setSrc("");
-      setKind("dummy");
+      setKind(ALLOW_WA_SIMULATE ? "dummy" : "waiting");
       return;
     }
 
@@ -45,42 +58,43 @@ export function WaQrImage({
     }
 
     async function pull() {
-      setKind("waiting");
+      if (!dataUrl) setKind((current) => (current === "real" ? current : "waiting"));
       while (!stop) {
         const response = await fetch("/api/wa/qr", { credentials: "same-origin", cache: "no-store" });
         const type = response.headers.get("content-type") ?? "";
         if (response.ok && type.includes("image/")) {
           const blob = await response.blob();
-          if (blob.size > 0) {
+          if (blob.size > 64) {
             if (stop) return;
             clearUrl();
             objectUrl = URL.createObjectURL(blob);
             setSrc(objectUrl);
             setKind("real");
-            return;
+            // Keep polling so a rotated Baileys QR refreshes the image.
+            await new Promise((resolve) => window.setTimeout(resolve, POLL_MS * 2));
+            continue;
           }
         }
         if (response.status === 401) {
-          setKind("dummy");
+          setKind(ALLOW_WA_SIMULATE ? "dummy" : "waiting");
           return;
         }
         if (response.status === 204) {
+          // Already linked — parent status poll will hide this panel.
           setKind("waiting");
-          await new Promise((resolve) => window.setTimeout(resolve, POLL_MS));
-          continue;
+        } else if (!dataUrl) {
+          setKind("waiting");
         }
-        setKind("waiting");
         await new Promise((resolve) => window.setTimeout(resolve, POLL_MS));
       }
     }
 
-    setSrc("");
     void pull();
     return () => {
       stop = true;
       clearUrl();
     };
-  }, [tryReal]);
+  }, [tryReal, dataUrl]);
 
   if (kind === "real" && src) {
     return (
@@ -95,27 +109,27 @@ export function WaQrImage({
     );
   }
 
-  if (kind === "waiting") {
-    return (
-      <div
-        data-qr-surface="waiting"
-        style={{
-          width: 280,
-          height: 280,
-          display: "grid",
-          placeItems: "center",
-          background: "var(--surface-2, #111827)",
-          color: "var(--muted, #9ca3af)",
-          borderRadius: 12,
-          fontSize: 14,
-          textAlign: "center",
-          padding: 16,
-        }}
-      >
-        Generando QR…
-      </div>
-    );
+  if (kind === "dummy" && ALLOW_WA_SIMULATE) {
+    return <DummyQr size={280} />;
   }
 
-  return <DummyQr size={280} />;
+  return (
+    <div
+      data-qr-surface="waiting"
+      style={{
+        width: 280,
+        height: 280,
+        display: "grid",
+        placeItems: "center",
+        background: "var(--surface-2, #111827)",
+        color: "var(--muted, #9ca3af)",
+        borderRadius: 12,
+        fontSize: 14,
+        textAlign: "center",
+        padding: 16,
+      }}
+    >
+      Generando QR de WhatsApp…
+    </div>
+  );
 }

@@ -18,22 +18,46 @@ export type BridgeSessionStatus = {
   bridge: boolean;
   pairing?: string;
   phone?: string | null;
+  qr?: boolean;
+  dataUrl?: string | null;
 };
 
 export async function bridgeHealth(recruiterId: string): Promise<BridgeSessionStatus> {
   const url = base();
   if (!url || !recruiterId) return { ready: false, bridge: false };
-  const response = await fetch(sessionPath(recruiterId, "/status"), {
+  // Prefer qr.json so the UI can paint a real QR without a second round-trip.
+  const response = await fetch(sessionPath(recruiterId, "/qr.json"), {
     headers: headers(),
     cache: "no-store",
   }).catch(() => null);
-  if (!response?.ok) return { ready: false, bridge: Boolean(url) };
-  const body = (await response.json()) as { ready?: boolean; pairing?: string; phone?: string | null };
+  if (!response?.ok) {
+    const fallback = await fetch(sessionPath(recruiterId, "/status"), {
+      headers: headers(),
+      cache: "no-store",
+    }).catch(() => null);
+    if (!fallback?.ok) return { ready: false, bridge: Boolean(url) };
+    const body = (await fallback.json()) as { ready?: boolean; pairing?: string; phone?: string | null };
+    return {
+      ready: Boolean(body.ready),
+      bridge: true,
+      pairing: body.pairing,
+      phone: body.phone ?? null,
+    };
+  }
+  const body = (await response.json()) as {
+    ready?: boolean;
+    pairing?: string;
+    phone?: string | null;
+    qr?: boolean;
+    dataUrl?: string | null;
+  };
   return {
     ready: Boolean(body.ready),
     bridge: true,
     pairing: body.pairing,
     phone: body.phone ?? null,
+    qr: Boolean(body.qr),
+    dataUrl: typeof body.dataUrl === "string" ? body.dataUrl : null,
   };
 }
 
