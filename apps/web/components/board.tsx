@@ -324,22 +324,10 @@ function FichaBody({
         id="ficha-profile-form"
         className="ficha-profile"
         data-form="ficha-profile"
-        data-field-style-preview="true"
         onSubmit={onSubmitProfile}
       >
-        <p className="ficha-field-style-legend" role="note">
-          Estilos de campo — di cuál queda:{" "}
-          <span data-style="a">A Soft fill</span>
-          <span aria-hidden="true"> · </span>
-          <span data-style="b">B Lined</span>
-          <span aria-hidden="true"> · </span>
-          <span data-style="c">C Inset well</span>
-        </p>
-        <div className="ficha-name-row" data-field-style="a">
-          <p className="ficha-field-style-tag" data-style="a">
-            A Soft fill
-          </p>
-          <label className="settings-field field-style-a">
+        <div className="ficha-name-row">
+          <label className="settings-field">
             <span>{firstNameLabel}</span>
             <Input
               name="firstName"
@@ -350,7 +338,7 @@ function FichaBody({
               onChange={(event) => setFirstName(event.target.value)}
             />
           </label>
-          <label className="settings-field field-style-a">
+          <label className="settings-field">
             <span>{lastNameLabel}</span>
             <Input
               name="lastName"
@@ -362,11 +350,8 @@ function FichaBody({
             />
           </label>
         </div>
-        <div className="ficha-name-row" data-field-style="b">
-          <p className="ficha-field-style-tag" data-style="b">
-            B Lined
-          </p>
-          <label className="settings-field field-style-b">
+        <div className="ficha-name-row">
+          <label className="settings-field">
             <span>{pronounsLabel}</span>
             <Input
               name="pronouns"
@@ -385,7 +370,7 @@ function FichaBody({
               ))}
             </datalist>
           </label>
-          <label className="settings-field field-style-b">
+          <label className="settings-field">
             <span>{genderLabel}</span>
             <select
               name="gender"
@@ -403,11 +388,8 @@ function FichaBody({
             </select>
           </label>
         </div>
-        <div className="ficha-salary-row" data-field-style="c">
-          <p className="ficha-field-style-tag" data-style="c">
-            C Inset well
-          </p>
-          <label className="settings-field ficha-salary-amount field-style-c">
+        <div className="ficha-salary-row">
+          <label className="settings-field ficha-salary-amount">
             <span>{salaryLabel}</span>
             <Input
               name="salaryExpectation"
@@ -422,7 +404,7 @@ function FichaBody({
               onChange={(event) => setSalary(event.target.value)}
             />
           </label>
-          <label className="settings-field ficha-salary-currency field-style-c">
+          <label className="settings-field ficha-salary-currency">
             <span>{currencyLabel}</span>
             <select
               name="salaryCurrency"
@@ -442,7 +424,7 @@ function FichaBody({
             </select>
           </label>
         </div>
-        <label className="settings-field field-style-c">
+        <label className="settings-field">
           <span>{notesLabel}</span>
           <Textarea
             name="notes"
