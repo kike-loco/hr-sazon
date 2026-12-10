@@ -959,7 +959,7 @@ export function Board() {
           <Stage show={detailPhase === "error"} className="dialog-candidate-body">
             <p role="alert">{t("ficha.loadError")}</p>
           </Stage>
-          <Stage show={Boolean(detail) && detailPhase === "ready"}>
+          <Stage show={Boolean(detail) && detailPhase === "ready"} className="ficha-stage min-h-0 flex-1 overflow-hidden">
             <div
               className="dialog-candidate-scroll-fade"
               data-fade-bottom={fichaFades.fadeBottom ? "true" : "false"}

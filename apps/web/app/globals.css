@@ -946,6 +946,20 @@ button.status-chip[aria-pressed="true"] .status-chip-dot {
   justify-content: flex-end;
 }
 
+.dialog-candidate .ficha-footer,
+.dialog-candidate [data-slot="dialog-footer"] {
+  position: relative;
+  z-index: 70;
+  isolation: isolate;
+  background: color-mix(in oklab, var(--muted) 55%, var(--popover, var(--background)));
+}
+
+.dialog-candidate .ficha-stage {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .ficha-head {
   display: flex;
   flex-wrap: wrap;
@@ -1932,6 +1946,7 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
   min-height: 0;
   max-height: min(60vh, 26rem);
   max-width: 100%;
+  overflow: hidden;
 }
 
 .dialog-candidate-scroll-fade > .dialog-candidate-body {
