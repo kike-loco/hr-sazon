@@ -49,6 +49,7 @@ const server = createServer((req, res) => {
         pairing: "needed",
         phone: null,
         qr: true,
+        payload: "2@e2e-mock-payload,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,cccccccccccccccccccccccccccccccc",
         dataUrl: `data:image/png;base64,${png.toString("base64")}`,
       }),
     );

@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "HR-challenge",
-    "description": "Delivery driver screening for Grupo Sazón"
+    "title": "HR-Sazón",
+    "description": "Delivery driver screening — HR-Sazón"
   },
   "common": {
     "skipToContent": "Skip to content",
@@ -44,19 +44,22 @@
     "continueWithGoogle": "Continue with Google"
   },
   "candidates": {
-    "title": "Delivery candidates",
+    "title": "Candidates",
     "lede": "Drag a card to move it between columns. Click to open chat.",
     "invite": "Invite",
     "linkWhatsApp": "Link WhatsApp",
     "loadingBoard": "Loading the board…",
     "loadError": "The board did not load. Try again.",
-    "empty": "Nobody yet. Invite someone via WhatsApp.",
+    "empty": "Nobody yet. Invite via WhatsApp or create a candidate.",
     "moveFailed": "The change was not saved. Drop the card again.",
-    "jobRequired": "Assign a job before moving past Contacted.",
+    "jobRequired": "Assign a job before moving past Sourcing.",
     "movedTo": "{name} is in {column}.",
     "fichaFallback": "The profile",
     "openFicha": "Open profile for {name}",
-    "viewFicha": "View profile"
+    "viewFicha": "View profile",
+    "jobTag": "Applying for {job}",
+    "jobTagNone": "No job",
+    "create": "Create candidate"
   },
   "ficha": {
     "title": "Candidate profile",
@@ -65,10 +68,31 @@
     "cv": "CV",
     "cvDownload": "Download CV",
     "cvNotReady": "CV not ready yet.",
+    "cvDropHint": "Drop a CV here, or click to browse",
+    "cvDropActive": "Drop to upload",
+    "cvReplace": "Replace CV",
+    "cvUploading": "Uploading…",
+    "cvUploaded": "CV uploaded.",
+    "cvUploadError": "Could not upload the CV. Try again.",
+    "cvTypeError": "Use PDF, DOC, DOCX, RTF, TXT, or ODT.",
+    "cvSizeError": "CV must be 10 MB or smaller.",
     "job": "Job",
     "jobNone": "No job assigned",
+    "jobSearch": "Search jobs…",
+    "jobEmpty": "No matching open jobs.",
+    "jobUnavailable": "unavailable",
     "jobSaved": "Job linked to the candidate.",
     "jobSaveError": "Could not link the job. Try again.",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "salary": "Salary expectation",
+    "salaryPlaceholder": "Amount",
+    "currency": "Currency",
+    "notes": "Notes",
+    "notesPlaceholder": "Recruiter notes…",
+    "saveProfile": "Save profile",
+    "profileSaved": "Profile updated.",
+    "profileSaveError": "Could not save the profile. Try again.",
     "moveStatus": "Move to"
   },
   "jobs": {
@@ -87,6 +111,13 @@
     "location": "Location",
     "employmentType": "Type",
     "employmentTypePlaceholder": "Full-time, part-time…",
+    "statusLabel": "Status",
+    "status": {
+      "open": "Open",
+      "filled": "Filled",
+      "closed": "Closed",
+      "on_hold": "On hold"
+    },
     "notes": "Notes",
     "fieldsRequired": "Title, JD link, and contact are required.",
     "saved": "Job saved.",
@@ -102,12 +133,12 @@
   },
   "invite": {
     "title": "Invite via WhatsApp",
-    "description": "Add a phone to the board as Contacted. You start the WhatsApp thread yourself.",
+    "description": "Add a phone to the board in Sourcing. You start the WhatsApp thread yourself.",
     "sending": "Adding to the board…",
     "phone": "Phone",
     "phonePlaceholder": "+1 555 000 0000",
     "error": "That phone number was not saved. Check the number.",
-    "sent": "On the board as Contacted. Open chat to write first.",
+    "sent": "On the board in Sourcing. Open chat to write first.",
     "pending": "They are already on the board. Link WhatsApp when you are ready to write.",
     "submit": "Add to board"
   },
@@ -116,10 +147,6 @@
       "label": "Sourcing",
       "subtitle": "Intake",
       "description": "Candidates identified, not yet contacted."
-    },
-    "contacted": {
-      "label": "Contacted",
-      "description": "First contact made; waiting for a reply."
     },
     "interested": {
       "label": "Interested",
@@ -136,10 +163,6 @@
     "technical_interview": {
       "label": "Technical Interview",
       "description": "Technical evaluation, tests, or interviews with Engineering."
-    },
-    "hiring_manager": {
-      "label": "Hiring Manager",
-      "description": "Interview with the team lead or manager."
     },
     "final_interview": {
       "label": "Final Interview",
@@ -177,9 +200,9 @@
     "linkToWrite": "Link WhatsApp to message candidates.",
     "firstStep": "First step",
     "scanQr": "Scan the code with WhatsApp.",
-    "bridgeNoQr": "The bridge has not sent a QR yet. You can simulate the link locally.",
-    "noBridge": "No local bridge. Use the demo QR or simulate the link.",
-    "simulateLink": "Simulate completed link",
+    "scanQrSteps": "On your phone: WhatsApp → Linked devices → Link a device → point the camera at this code (it is not an https link).",
+    "bridgeNoQr": "Generating the WhatsApp QR code… hang on a moment.",
+    "noBridge": "No local bridge. Use the demo QR to continue linking.",
     "loadError": "Chat did not load. Try again.",
     "pickOnBoard": "Pick a candidate on the board.",
     "noThreads": "No threads yet.",
@@ -236,17 +259,17 @@
   },
   "workflow": {
     "title": "How a turn runs",
-    "lede": "This is the graph Mastra serializes. It is frozen: it cannot be run or edited from here.",
+    "lede": "This is the graph LangGraph serializes. It is frozen: it cannot be run or edited from here.",
     "loading": "Loading the graph…",
     "loadError": "The graph did not load. Reload the page.",
     "step": "step",
     "start": "Start",
     "end": "End",
-    "diagramLabel": "Mastra workflow diagram"
+    "diagramLabel": "LangGraph workflow diagram"
   },
   "notFound": {
     "title": "Not found",
-    "lede": "That route does not exist in HR-challenge.",
+    "lede": "That route does not exist in HR-Sazón.",
     "goCandidates": "Go to Candidates"
   },
   "theme": {
@@ -282,11 +305,18 @@
     "evening": "Evening",
     "flexible": "Flexible",
     "experienceYears": "Years delivering",
-    "apps": "Apps",
+    "apps": "Delivery platforms",
     "start": "Start",
     "missing": "This link does not open any profile.",
     "error": "The profile did not open. Reload the page.",
-    "saved": "Done. {summary}"
+    "saved": "Done. {summary}",
+    "email": "Email",
+    "idDocument": "ID document",
+    "driversLicense": "Driver's license",
+    "nationalId": "National ID",
+    "passport": "Passport",
+    "noticePeriod": "Notice period (days)",
+    "appsHint": "Select platforms you have worked with"
   },
   "a11y": {
     "demoQr": "Demo QR code",
@@ -299,11 +329,6 @@
       "Hi, I saw your profile and would like to talk about an opening. Do you have a moment?",
       "Would you like to learn about a role that matches your experience?",
       "What is the best time for a short call?"
-    ],
-    "contacted": [
-      "Following up on my earlier message. Did you get a chance to review it?",
-      "Are you still available to talk about the role?",
-      "If you prefer, I can send a summary here and we schedule later."
     ],
     "interested": [
       "Great! Can you share your updated CV?",
@@ -326,11 +351,6 @@
       "Format: short intro + practical exercises.",
       "Want any prep material before the session?",
       "If you need more time, tell me and we will reschedule."
-    ],
-    "hiring_manager": [
-      "Next step: hiring manager interview. Does [day/time] work?",
-      "The manager will want to hear about recent experience and motivations.",
-      "Any questions about the team or day-to-day of the role?"
     ],
     "final_interview": [
       "Final round: last interview. Confirm [day/time]?",
@@ -356,5 +376,17 @@
       "Still interested if we resume in the coming weeks?",
       "Meanwhile, any change in your availability or expectations?"
     ]
+  },
+  "createCandidate": {
+    "title": "Create candidate",
+    "description": "Add someone to Sourcing without WhatsApp. Phone is optional.",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "email": "Email",
+    "phone": "Phone (optional)",
+    "phonePlaceholder": "+1 555 000 0000",
+    "submit": "Create",
+    "created": "Candidate created.",
+    "error": "Could not create the candidate. Check the fields."
   }
 }

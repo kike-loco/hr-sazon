@@ -13,6 +13,20 @@ function sessionPath(recruiterId: string, suffix: string) {
   return `${base()}/sessions/${encodeURIComponent(recruiterId)}${suffix}`;
 }
 
+function safeDataUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  // Reject raw Baileys payloads (start with "2@") — only accept image data URLs.
+  if (!value.startsWith("data:image/")) return null;
+  return value;
+}
+
+function safePayload(value: unknown): string | null {
+  if (typeof value !== "string" || value.length < 20) return null;
+  // Baileys WA Web QR payloads look like "2@...."
+  if (!value.startsWith("2@")) return null;
+  return value;
+}
+
 export type BridgeSessionStatus = {
   ready: boolean;
   bridge: boolean;
@@ -20,12 +34,12 @@ export type BridgeSessionStatus = {
   phone?: string | null;
   qr?: boolean;
   dataUrl?: string | null;
+  payload?: string | null;
 };
 
 export async function bridgeHealth(recruiterId: string): Promise<BridgeSessionStatus> {
   const url = base();
   if (!url || !recruiterId) return { ready: false, bridge: false };
-  // Prefer qr.json so the UI can paint a real QR without a second round-trip.
   const response = await fetch(sessionPath(recruiterId, "/qr.json"), {
     headers: headers(),
     cache: "no-store",
@@ -50,6 +64,7 @@ export async function bridgeHealth(recruiterId: string): Promise<BridgeSessionSt
     phone?: string | null;
     qr?: boolean;
     dataUrl?: string | null;
+    payload?: string | null;
   };
   return {
     ready: Boolean(body.ready),
@@ -57,7 +72,8 @@ export async function bridgeHealth(recruiterId: string): Promise<BridgeSessionSt
     pairing: body.pairing,
     phone: body.phone ?? null,
     qr: Boolean(body.qr),
-    dataUrl: typeof body.dataUrl === "string" ? body.dataUrl : null,
+    dataUrl: safeDataUrl(body.dataUrl),
+    payload: safePayload(body.payload),
   };
 }
 
@@ -69,7 +85,10 @@ export async function bridgeQr(recruiterId: string): Promise<Buffer | null> {
     cache: "no-store",
   }).catch(() => null);
   if (!response || response.status === 204 || !response.ok) return null;
-  return Buffer.from(await response.arrayBuffer());
+  const buffer = Buffer.from(await response.arrayBuffer());
+  // PNG magic bytes
+  if (buffer.length < 8 || buffer[0] !== 0x89 || buffer[1] !== 0x50) return null;
+  return buffer;
 }
 
 export type WaChat = {

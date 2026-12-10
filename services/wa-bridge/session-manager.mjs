@@ -133,11 +133,18 @@ export class SessionManager {
   async qrJson(recruiterId) {
     const session = this.ensure(recruiterId);
     const status = this.status(recruiterId);
+    const pairingNeeded = Boolean(session.qr && !session.ready);
     let dataUrl = null;
-    if (session.qr && !session.ready) {
-      dataUrl = await QRCode.toDataURL(session.qr, { margin: 1, width: 360 });
+    if (pairingNeeded) {
+      dataUrl = await QRCode.toDataURL(session.qr, { margin: 2, width: 320, errorCorrectionLevel: "M" });
     }
-    return { ...status, qr: Boolean(session.qr && !session.ready), dataUrl };
+    return {
+      ...status,
+      qr: pairingNeeded,
+      /** Baileys pairing payload — client must render as QR image, never as plain text. */
+      payload: pairingNeeded ? String(session.qr) : null,
+      dataUrl,
+    };
   }
 
   clearAuth(recruiterId) {

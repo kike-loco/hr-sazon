@@ -38,6 +38,7 @@ type Health = {
   bridge: boolean;
   pairing?: string;
   dataUrl?: string | null;
+  payload?: string | null;
 };
 
 /** Inlined env check — keeps simulate UI out of prod client bundles. */
@@ -96,7 +97,12 @@ export function RecruiterChat({
   const [picked, setPicked] = useState("");
   const [local, setLocal] = useState<Candidate | null>(null);
   const [sendPhase, setSendPhase] = useState<"idle" | "loading" | "error">("idle");
-  const [health, setHealth] = useState<Health>({ ready: false, bridge: true, dataUrl: null });
+  const [health, setHealth] = useState<Health>({
+    ready: false,
+    bridge: true,
+    dataUrl: null,
+    payload: null,
+  });
   const [waPhase, setWaPhase] = useState<"loading" | "ready">("loading");
   const [simulated, setSimulated] = useState(false);
   const [qrKind, setQrKind] = useState<"real" | "waiting" | "dummy">("dummy");
@@ -179,7 +185,14 @@ export function RecruiterChat({
         ready: Boolean(body.ready),
         bridge: body.bridge !== false,
         pairing: body.pairing,
-        dataUrl: typeof body.dataUrl === "string" ? body.dataUrl : null,
+        dataUrl:
+          typeof body.dataUrl === "string" && body.dataUrl.startsWith("data:image/")
+            ? body.dataUrl
+            : null,
+        payload:
+          typeof body.payload === "string" && body.payload.startsWith("2@")
+            ? body.payload
+            : null,
       });
       setWaPhase("ready");
     }
@@ -441,11 +454,12 @@ export function RecruiterChat({
                 <WaQrImage
                   tryReal={!health.ready}
                   dataUrl={health.dataUrl}
+                  payload={health.payload}
                   onKind={onQrKind}
                 />
                 <p className="qr-help">
                   {qrKind === "real"
-                    ? t("scanQr")
+                    ? t("scanQrSteps")
                     : health.bridge === false
                       ? t("noBridge")
                       : t("bridgeNoQr")}

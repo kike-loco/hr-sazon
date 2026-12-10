@@ -37,10 +37,8 @@ test("whatsapp qr image loads with non-zero pixels", async ({ page }) => {
 
   await expect(page.locator("#wa-qr")).toBeVisible();
   await expect(page.locator("#wa-qr [data-qr-surface]")).toBeVisible();
-  const img = page.locator('#wa-qr img[data-qr-loaded="true"]');
-  await expect(img).toBeVisible({ timeout: 15_000 });
-  const width = await img.evaluate((el) => (el as HTMLImageElement).naturalWidth);
-  expect(width).toBeGreaterThan(0);
+  const loaded = page.locator("#wa-qr [data-qr-loaded=\"true\"]");
+  await expect(loaded).toBeVisible({ timeout: 15_000 });
 });
 
 test("waiting qr shows when bridge has no PNG yet and simulate unlocks inbox", async ({ page }) => {

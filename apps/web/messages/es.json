@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "HR-challenge",
-    "description": "Screening de repartidores para Grupo Sazón"
+    "title": "HR-Sazón",
+    "description": "Screening de repartidores — HR-Sazón"
   },
   "common": {
     "skipToContent": "Saltar al contenido",
@@ -44,19 +44,22 @@
     "continueWithGoogle": "Continuar con Google"
   },
   "candidates": {
-    "title": "Candidatos a reparto",
+    "title": "Candidatos",
     "lede": "Arrastra una tarjeta para moverla de columna. Un clic abre el chat.",
     "invite": "Invitar",
     "linkWhatsApp": "Vincular WhatsApp",
     "loadingBoard": "Cargando el tablero…",
     "loadError": "El tablero no cargó. Reintenta.",
-    "empty": "Todavía no entra nadie. Invita por WhatsApp.",
+    "empty": "Aún nadie. Invita por WhatsApp o crea un candidato.",
     "moveFailed": "El cambio no se guardó. Vuelve a soltar la tarjeta.",
-    "jobRequired": "Asigna un job antes de pasar de Contacted.",
+    "jobRequired": "Asigna un job antes de pasar de Sourcing.",
     "movedTo": "{name} está en {column}.",
     "fichaFallback": "La ficha",
     "openFicha": "Abrir ficha de {name}",
-    "viewFicha": "Ver ficha"
+    "viewFicha": "Ver ficha",
+    "jobTag": "Postula a {job}",
+    "jobTagNone": "Sin job",
+    "create": "Crear candidato"
   },
   "ficha": {
     "title": "Ficha del candidato",
@@ -65,10 +68,31 @@
     "cv": "CV",
     "cvDownload": "Descargar CV",
     "cvNotReady": "CV aún no disponible.",
+    "cvDropHint": "Suelta el CV aquí, o haz clic para elegir",
+    "cvDropActive": "Suelta para subir",
+    "cvReplace": "Reemplazar CV",
+    "cvUploading": "Subiendo…",
+    "cvUploaded": "CV subido.",
+    "cvUploadError": "No se pudo subir el CV. Inténtalo de nuevo.",
+    "cvTypeError": "Usa PDF, DOC, DOCX, RTF, TXT u ODT.",
+    "cvSizeError": "El CV debe pesar 10 MB o menos.",
     "job": "Job",
     "jobNone": "Sin job asignado",
+    "jobSearch": "Buscar jobs…",
+    "jobEmpty": "No hay jobs abiertos que coincidan.",
+    "jobUnavailable": "no disponible",
     "jobSaved": "Job vinculado al candidato.",
     "jobSaveError": "No se pudo vincular el job. Inténtalo de nuevo.",
+    "firstName": "Nombre",
+    "lastName": "Apellido",
+    "salary": "Expectativa salarial",
+    "salaryPlaceholder": "Monto",
+    "currency": "Moneda",
+    "notes": "Notas",
+    "notesPlaceholder": "Observaciones del reclutador…",
+    "saveProfile": "Guardar ficha",
+    "profileSaved": "Ficha actualizada.",
+    "profileSaveError": "No se pudo guardar la ficha. Inténtalo de nuevo.",
     "moveStatus": "Mover a"
   },
   "jobs": {
@@ -87,6 +111,13 @@
     "location": "Ubicación",
     "employmentType": "Tipo",
     "employmentTypePlaceholder": "Tiempo completo, parcial…",
+    "statusLabel": "Estado",
+    "status": {
+      "open": "Abierto",
+      "filled": "Cubierto",
+      "closed": "Cerrado",
+      "on_hold": "En pausa"
+    },
     "notes": "Notas",
     "fieldsRequired": "Título, enlace JD y contacto son obligatorios.",
     "saved": "Job guardado.",
@@ -102,12 +133,12 @@
   },
   "invite": {
     "title": "Invitar por WhatsApp",
-    "description": "Añade un teléfono al tablero como Contacted. Tú empiezas el hilo de WhatsApp.",
+    "description": "Añade un teléfono al tablero en Sourcing. Tú empiezas el hilo de WhatsApp.",
     "sending": "Añadiendo al tablero…",
     "phone": "Teléfono",
     "phonePlaceholder": "+34 600 000 000",
     "error": "Ese teléfono no se guardó. Revisa el número.",
-    "sent": "En el tablero como Contacted. Abre el chat para escribir primero.",
+    "sent": "En el tablero en Sourcing. Abre el chat para escribir primero.",
     "pending": "La persona ya está en el tablero. Vincula WhatsApp cuando quieras escribir.",
     "submit": "Añadir al tablero"
   },
@@ -116,10 +147,6 @@
       "label": "Sourcing",
       "subtitle": "Entrada",
       "description": "Candidatos identificados, aún sin contactar."
-    },
-    "contacted": {
-      "label": "Contacted",
-      "description": "Primer contacto realizado; esperando respuesta."
     },
     "interested": {
       "label": "Interested",
@@ -136,10 +163,6 @@
     "technical_interview": {
       "label": "Technical Interview",
       "description": "Evaluación técnica, pruebas o entrevistas con Engineering."
-    },
-    "hiring_manager": {
-      "label": "Hiring Manager",
-      "description": "Entrevista con responsable del equipo o manager."
     },
     "final_interview": {
       "label": "Final Interview",
@@ -177,9 +200,9 @@
     "linkToWrite": "Vincula WhatsApp para escribir a los candidatos.",
     "firstStep": "Primer paso",
     "scanQr": "Escanea el código con WhatsApp.",
-    "bridgeNoQr": "El puente aún no envió un QR. Puedes simular el vínculo en local.",
-    "noBridge": "Sin puente local. Usa el QR de demo o simula el vínculo.",
-    "simulateLink": "Simular vínculo completado",
+    "scanQrSteps": "En el teléfono: WhatsApp → Dispositivos vinculados → Vincular un dispositivo → apunta la cámara a este código (no es un enlace https).",
+    "bridgeNoQr": "Generando el código QR de WhatsApp… espera un momento.",
+    "noBridge": "Sin puente local. Usa el QR de demo para continuar el vínculo.",
     "loadError": "El chat no cargó. Reintenta.",
     "pickOnBoard": "Elige un candidato en el tablero.",
     "noThreads": "Sin hilos todavía.",
@@ -236,17 +259,17 @@
   },
   "workflow": {
     "title": "Cómo corre un turno",
-    "lede": "Este es el grafo que serializa Mastra. Está congelado: no se lanza ni se edita desde aquí.",
+    "lede": "Este es el grafo que serializa LangGraph. Está congelado: no se lanza ni se edita desde aquí.",
     "loading": "Cargando el grafo…",
     "loadError": "El grafo no cargó. Recarga la página.",
     "step": "paso",
     "start": "Inicio",
     "end": "Fin",
-    "diagramLabel": "Diagrama del workflow de Mastra"
+    "diagramLabel": "Diagrama del workflow de LangGraph"
   },
   "notFound": {
     "title": "No encontrado",
-    "lede": "Esa ruta no existe en HR-challenge.",
+    "lede": "Esa ruta no existe en HR-Sazón.",
     "goCandidates": "Ir a Candidatos"
   },
   "theme": {
@@ -282,11 +305,18 @@
     "evening": "Noche",
     "flexible": "Flexible",
     "experienceYears": "Años de reparto",
-    "apps": "Apps",
+    "apps": "Plataformas de delivery",
     "start": "Inicio",
     "missing": "Este enlace no abre ninguna ficha.",
     "error": "La ficha no abrió. Recarga la página.",
-    "saved": "Listo. {summary}"
+    "saved": "Listo. {summary}",
+    "email": "Email",
+    "idDocument": "Documento de identidad",
+    "driversLicense": "Licencia de conducir",
+    "nationalId": "DNI / INE",
+    "passport": "Pasaporte",
+    "noticePeriod": "Preaviso (días)",
+    "appsHint": "Elige las plataformas con las que has trabajado"
   },
   "a11y": {
     "demoQr": "Código QR de demostración",
@@ -299,11 +329,6 @@
       "Hola, vi tu perfil y me gustaría platicar sobre una vacante. ¿Tienes un momento?",
       "¿Te interesa conocer una oportunidad alineada a tu experiencia?",
       "¿Cuál es el mejor horario para una llamada breve?"
-    ],
-    "contacted": [
-      "Te escribo para dar seguimiento a mi mensaje anterior. ¿Pudiste revisarlo?",
-      "¿Sigues disponible para platicar de la vacante?",
-      "Si prefieres, te mando un resumen por aquí y agendamos después."
     ],
     "interested": [
       "¡Genial! ¿Me puedes compartir tu CV actualizado?",
@@ -326,11 +351,6 @@
       "Te comparto el formato: breve intro + ejercicios prácticos.",
       "¿Prefieres algo de prep material antes de la sesión?",
       "Si necesitas más tiempo, avísame y lo reagendamos."
-    ],
-    "hiring_manager": [
-      "Siguiente paso: entrevista con el hiring manager. ¿Te funciona [día/hora]?",
-      "El manager querrá conocer tu experiencia reciente y motivaciones.",
-      "¿Tienes preguntas sobre el equipo o el día a día del rol?"
     ],
     "final_interview": [
       "Última ronda: entrevista final. ¿Confirmas [día/hora]?",
@@ -356,5 +376,17 @@
       "¿Sigues interesado/a si retomamos en las próximas semanas?",
       "Mientras tanto, ¿hay cambio en tu disponibilidad o expectativa?"
     ]
+  },
+  "createCandidate": {
+    "title": "Crear candidato",
+    "description": "Añade a alguien en Sourcing sin WhatsApp. El teléfono es opcional.",
+    "firstName": "Nombre",
+    "lastName": "Apellidos",
+    "email": "Email",
+    "phone": "Teléfono (opcional)",
+    "phonePlaceholder": "+34 600 000 000",
+    "submit": "Crear",
+    "created": "Candidato creado.",
+    "error": "No se pudo crear el candidato. Revisa los campos."
   }
 }

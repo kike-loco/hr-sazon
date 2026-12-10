@@ -1,50 +1,50 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { DummyQr } from "@/components/dummy-qr";
 
 type Kind = "real" | "waiting" | "dummy";
 
 const POLL_MS = 1500;
-/** Inlined so prod builds with NEXT_PUBLIC_ALLOW_WA_SIMULATE=0 never ship DummyQr. */
 const WA_SIM_ON = process.env.NEXT_PUBLIC_ALLOW_WA_SIMULATE === "1";
 
+function isImageDataUrl(value: string | null | undefined): value is string {
+  return Boolean(value && value.startsWith("data:image/"));
+}
+
+function isBaileysPayload(value: string | null | undefined): value is string {
+  return Boolean(value && value.startsWith("2@") && value.length > 20);
+}
+
 /**
- * Always prefers a live Baileys PNG / data-URL for the signed-in recruiter.
- * Dummy SVG only when simulation is allowed and the bridge is unreachable.
+ * Renders a scannable WhatsApp Web QR (never the raw Baileys string as text).
+ * Prefers client-side canvas from `payload`, then PNG / data-URL fallbacks.
  */
 export function WaQrImage({
   tryReal,
   dataUrl,
+  payload,
   onKind,
 }: {
   tryReal: boolean;
-  /** Optional QR data URL from /api/wa/status (qr.json) for instant paint. */
   dataUrl?: string | null;
+  payload?: string | null;
   onKind?: (kind: Kind) => void;
 }) {
   const t = useTranslations("a11y");
-  const [src, setSrc] = useState(dataUrl && tryReal ? dataUrl : "");
-  const [kind, setKind] = useState<Kind>(
-    dataUrl && tryReal ? "real" : tryReal ? "waiting" : WA_SIM_ON ? "dummy" : "waiting",
-  );
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [kind, setKind] = useState<Kind>(tryReal ? "waiting" : WA_SIM_ON ? "dummy" : "waiting");
+  const [imgSrc, setImgSrc] = useState("");
 
   useEffect(() => {
     onKind?.(kind);
   }, [kind, onKind]);
 
   useEffect(() => {
-    if (dataUrl && tryReal) {
-      setSrc(dataUrl);
-      setKind("real");
-    }
-  }, [dataUrl, tryReal]);
-
-  useEffect(() => {
     if (!tryReal) {
-      setSrc("");
       setKind(WA_SIM_ON ? "dummy" : "waiting");
+      setImgSrc("");
       return;
     }
 
@@ -58,79 +58,122 @@ export function WaQrImage({
       }
     }
 
-    async function pull() {
-      if (!dataUrl) setKind((current) => (current === "real" ? current : "waiting"));
+    async function paintPayload(raw: string) {
+      const canvas = canvasRef.current;
+      if (!canvas) return false;
+      try {
+        const QR = await import("qrcode");
+        await QR.toCanvas(canvas, raw, {
+          width: 280,
+          margin: 2,
+          errorCorrectionLevel: "M",
+          color: { dark: "#111111", light: "#ffffff" },
+        });
+        if (!stop) setKind("real");
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    async function paintDataUrl(url: string) {
+      if (!isImageDataUrl(url)) return false;
+      if (!stop) {
+        setImgSrc(url);
+        setKind("real");
+      }
+      return true;
+    }
+
+    async function paintPng() {
+      const response = await fetch("/api/wa/qr", { credentials: "same-origin", cache: "no-store" });
+      const type = response.headers.get("content-type") ?? "";
+      if (!response.ok || !type.includes("image/")) return false;
+      const blob = await response.blob();
+      if (blob.size < 64) return false;
+      clearUrl();
+      objectUrl = URL.createObjectURL(blob);
+      if (!stop) {
+        setImgSrc(objectUrl);
+        setKind("real");
+      }
+      return true;
+    }
+
+    async function tick() {
       while (!stop) {
-        const response = await fetch("/api/wa/qr", { credentials: "same-origin", cache: "no-store" });
-        const type = response.headers.get("content-type") ?? "";
-        if (response.ok && type.includes("image/")) {
-          const blob = await response.blob();
-          if (blob.size > 64) {
-            if (stop) return;
-            clearUrl();
-            objectUrl = URL.createObjectURL(blob);
-            setSrc(objectUrl);
-            setKind("real");
-            // Keep polling so a rotated Baileys QR refreshes the image.
-            await new Promise((resolve) => window.setTimeout(resolve, POLL_MS * 2));
-            continue;
-          }
+        if (isBaileysPayload(payload) && (await paintPayload(payload))) {
+          await new Promise((resolve) => window.setTimeout(resolve, POLL_MS * 2));
+          continue;
         }
-        if (response.status === 401) {
-          setKind(WA_SIM_ON ? "dummy" : "waiting");
-          return;
+        if (isImageDataUrl(dataUrl) && (await paintDataUrl(dataUrl))) {
+          await new Promise((resolve) => window.setTimeout(resolve, POLL_MS * 2));
+          continue;
         }
-        if (response.status === 204) {
-          // Already linked — parent status poll will hide this panel.
-          setKind("waiting");
-        } else if (!dataUrl) {
-          setKind("waiting");
+        if (await paintPng()) {
+          await new Promise((resolve) => window.setTimeout(resolve, POLL_MS * 2));
+          continue;
         }
+        if (!stop) setKind((current) => (current === "real" ? current : "waiting"));
         await new Promise((resolve) => window.setTimeout(resolve, POLL_MS));
       }
     }
 
-    void pull();
+    void tick();
     return () => {
       stop = true;
       clearUrl();
     };
-  }, [tryReal, dataUrl]);
+  }, [tryReal, dataUrl, payload]);
 
-  if (kind === "real" && src) {
-    return (
-      <img
-        data-qr-surface="real"
-        data-qr-loaded="true"
-        src={src}
-        alt={t("linkQr")}
-        width={280}
-        height={280}
-      />
-    );
-  }
-
-  if (kind === "dummy" && WA_SIM_ON) {
+  if (!tryReal && kind === "dummy" && WA_SIM_ON) {
     return <DummyQr size={280} />;
   }
 
   return (
-    <div
-      data-qr-surface="waiting"
-      style={{
-        width: 280,
-        height: 280,
-        display: "grid",
-        placeItems: "center",
-        background: "var(--surface-2, #111827)",
-        color: "var(--muted, #9ca3af)",
-        borderRadius: 12,
-        fontSize: 14,
-        textAlign: "center",
-        padding: 16,
-      }}
-    >
-      Generando QR de WhatsApp…
+    <div className="wa-qr-frame" data-qr-surface={kind === "real" ? "real" : "waiting"}>
+      <canvas
+        ref={canvasRef}
+        width={280}
+        height={280}
+        aria-label={t("linkQr")}
+        data-qr-loaded={kind === "real" && !imgSrc ? "true" : undefined}
+        style={{
+          display: kind === "real" && !imgSrc ? "block" : "none",
+          width: 280,
+          height: 280,
+          borderRadius: 8,
+          background: "#fff",
+        }}
+      />
+      {kind === "real" && imgSrc ? (
+        <img
+          data-qr-loaded="true"
+          src={imgSrc}
+          alt={t("linkQr")}
+          width={280}
+          height={280}
+          style={{ borderRadius: 8, background: "#fff" }}
+        />
+      ) : null}
+      {kind !== "real" ? (
+        <div
+          style={{
+            width: 280,
+            height: 280,
+            display: "grid",
+            placeItems: "center",
+            background: "var(--surface-2, #111827)",
+            color: "var(--muted, #9ca3af)",
+            borderRadius: 12,
+            fontSize: 14,
+            textAlign: "center",
+            padding: 16,
+          }}
+        >
+          Generando código QR…
+        </div>
+      ) : null}
     </div>
   );
 }
