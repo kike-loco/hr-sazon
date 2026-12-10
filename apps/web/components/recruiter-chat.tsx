@@ -32,18 +32,19 @@ import type { Prefill } from "@/lib/prefills";
 import { enterPanel, leavePanel } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { startWaLinkTour } from "@/lib/wa-link-tour";
+import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
 import { sileo } from "sileo";
 
 type Health = {
   ready: boolean;
-  bridge: boolean;
+  bridge?: boolean;
   pairing?: string;
   dataUrl?: string | null;
   payload?: string | null;
 };
 
-/** Inlined env check — keeps simulate UI out of prod client bundles. */
-const WA_SIM_ON = process.env.NEXT_PUBLIC_ALLOW_WA_SIMULATE === "1";
+/** Env-gated simulate UI (Vercel NEXT_PUBLIC_ALLOW_WA_SIMULATE). */
+const WA_SIM_ON = ALLOW_WA_SIMULATE;
 
 const CHAT_FLAGS: { locale: ChatLocale; flag: string; label: string }[] = [
   { locale: "es", flag: "🇪🇸", label: "Español" },
@@ -473,7 +474,7 @@ export function RecruiterChat({
                   {t("firstStep")}
                 </p>
                 <WaQrImage
-                  tryReal={!health.ready}
+                  tryReal={!WA_SIM_ON || health.bridge === true}
                   dataUrl={health.dataUrl}
                   payload={health.payload}
                   onKind={onQrKind}

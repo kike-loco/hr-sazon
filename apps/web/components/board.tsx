@@ -68,6 +68,7 @@ import { Stage } from "@/components/stage";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { JobCombobox } from "@/components/job-combobox";
 import { celebrateHire } from "@/lib/confetti-hire";
+import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
 import type { Job } from "@/lib/jobs";
 import {
   BOARD_COLUMNS,
@@ -629,7 +630,7 @@ export function Board() {
         if (!response.ok || stop) return;
         const body = (await response.json()) as { ready?: boolean };
         let simulated = false;
-        if (process.env.NEXT_PUBLIC_ALLOW_WA_SIMULATE === "1") {
+        if (ALLOW_WA_SIMULATE) {
           try {
             simulated = sessionStorage.getItem("hr-wa-simulated-link") === "1";
           } catch {

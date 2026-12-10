@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { DummyQr } from "@/components/dummy-qr";
+import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
 
 type Kind = "real" | "waiting" | "dummy";
 
 const POLL_MS = 1500;
-const WA_SIM_ON = process.env.NEXT_PUBLIC_ALLOW_WA_SIMULATE === "1";
+const WA_SIM_ON = ALLOW_WA_SIMULATE;
 
 function isImageDataUrl(value: string | null | undefined): value is string {
   return Boolean(value && value.startsWith("data:image/"));
