@@ -198,8 +198,11 @@ export class SessionManager {
     let target = jid;
     try {
       const checked = await session.socket.onWhatsApp(digits);
-      const hit = Array.isArray(checked) ? checked.find((item) => item?.exists && item?.jid) : null;
-      if (hit?.jid) target = hit.jid;
+      console.log("onWhatsApp", recruiterId, digits, JSON.stringify(checked));
+      const hit = Array.isArray(checked) ? checked.find((item) => item?.exists) : null;
+      // Prefer LID when WhatsApp returns one — PN @s.whatsapp.net often fails assertSessions on multi-device.
+      if (hit?.lid) target = hit.lid;
+      else if (hit?.jid) target = hit.jid;
       else if (Array.isArray(checked) && checked.length && checked.every((item) => item && item.exists === false)) {
         const error = new Error("not_whatsapp");
         error.code = "not_whatsapp";
@@ -209,9 +212,24 @@ export class SessionManager {
       if (error?.code === "not_whatsapp") throw error;
       console.warn("onWhatsApp failed", recruiterId, digits, error?.message ?? error);
     }
-    const result = await session.socket.sendMessage(target, { text: body });
-    this.remember(session, target, body, true);
-    return { ok: true, id: result?.key?.id ?? null, sent: true };
+    console.log("wa send attempt", recruiterId, { digits, jid, target });
+    try {
+      const result = await session.socket.sendMessage(target, { text: body });
+      this.remember(session, target, body, true);
+      return { ok: true, id: result?.key?.id ?? null, sent: true };
+    } catch (error) {
+      // One retry after forcing a device-list refresh via presence.
+      try {
+        await session.socket.presenceSubscribe(target);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const result = await session.socket.sendMessage(target, { text: body });
+        this.remember(session, target, body, true);
+        return { ok: true, id: result?.key?.id ?? null, sent: true };
+      } catch (retryError) {
+        console.error("wa send failed", recruiterId, { digits, target, err: error?.message, retry: retryError?.message });
+        throw error;
+      }
+    }
   }
 
   async start(recruiterId) {
