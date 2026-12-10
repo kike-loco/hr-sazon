@@ -119,7 +119,9 @@ services:
     container_name: sazon-hr-api
     build:
       context: ./services/api
-    # API stays on Docker network; Next rewrites via PYTHON_API_URL.
+    # Host Next (`next dev` + PYTHON_API_URL=http://127.0.0.1:8020) needs this publish.
+    ports:
+      - "127.0.0.1:8020:8020"
     environment:
       PORT: "8020"
       SESSION_SECRET: ${SESSION_SECRET:-sazon-session}

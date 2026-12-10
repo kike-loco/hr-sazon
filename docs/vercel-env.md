@@ -28,9 +28,9 @@ Compose still reads a root `.env` when you `docker compose up`. After pulling fr
 
 | Target | Intent |
 | --- | --- |
-| **Development** | Localhost URLs, Firebase Auth emulator hosts, `NEXT_PUBLIC_ALLOW_WA_SIMULATE=1` |
+| **Development** | Localhost URLs, Firebase Auth emulator hosts, `NEXT_PUBLIC_ALLOW_WA_SIMULATE=1`. Leave `PYTHON_API_URL` **empty** so `next dev` uses the TS routes in `apps/web` (avoids ficha proxy to a down `:8020`). |
 | **Preview** | Same Docker-network URLs as Production; WA simulate **off** |
-| **Production** | `PUBLIC_ORIGIN=https://hr-sazon.raggen.ai`, Docker DNS URLs, `NEXT_PUBLIC_ALLOW_WA_SIMULATE=0` |
+| **Production** | `PUBLIC_ORIGIN=https://hr-sazon.raggen.ai`, Docker DNS URLs (`PYTHON_API_URL=http://api:8020`), `NEXT_PUBLIC_ALLOW_WA_SIMULATE=0` |
 
 Auth emulator vars are set only on **Development**. Production/Preview leave them unset.
 
