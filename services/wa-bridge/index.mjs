@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { SessionManager } from "./session-manager.mjs";
+import { SessionManager, isAuthCorruptionError } from "./session-manager.mjs";
 import { createBridgeServer, createInboundHook } from "./server.mjs";
 
 const authDir = process.env.WA_AUTH_DIR ?? "./data/wa-auth";
@@ -25,11 +25,23 @@ const manager = new SessionManager({
 createBridgeServer({ manager, token, port });
 console.log(`wa-bridge listening on :${port} (maxSessions=${maxSessions})`);
 
+let exiting = false;
+
 /** Baileys noise/crypto bugs can throw outside async handlers and kill Node. Exit so Docker restarts. */
 function fatal(kind, error) {
+  if (exiting) return;
+  exiting = true;
   console.error(kind, error);
+  // Corrupted multi-file auth often crashes decrypt in a loop; wipe so the next boot shows a QR.
+  if (isAuthCorruptionError(error)) {
+    try {
+      manager.clearAllAuth();
+    } catch (clearError) {
+      console.error("clearAllAuth failed", clearError);
+    }
+  }
   // Flush logs, then exit — compose `restart: unless-stopped` brings the bridge back.
-  setTimeout(() => process.exit(1), 50).unref?.();
+  setTimeout(() => process.exit(1), 100).unref?.();
 }
 
 process.on("uncaughtException", (error) => fatal("uncaughtException", error));

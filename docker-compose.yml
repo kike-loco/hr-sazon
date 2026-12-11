@@ -213,6 +213,9 @@ services:
       WEB_INBOUND_URL: http://web:3010/api/wa/inbound
       WHATSAPP_BRIDGE_TOKEN: ${WHATSAPP_BRIDGE_TOKEN:-local-wa-bridge}
       WA_MAX_SESSIONS: ${WA_MAX_SESSIONS:-20}
+      # Cap V8 heap under the container limit so OOM is a clean Node exit, not a silent kill.
+      NODE_OPTIONS: ${WA_NODE_OPTIONS:---max-old-space-size=288}
+      LOG_LEVEL: ${WA_LOG_LEVEL:-warn}
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-hr-challenge-hr}
       FIREBASE_AUTH_EMULATOR_HOST: ${FIREBASE_AUTH_EMULATOR_HOST:-}
       DGRAPH_URL: http://dgraph:8080
@@ -226,8 +229,19 @@ services:
     networks: [hr]
     # Baileys can crash on noise/crypto glitches; always come back so QR linking works.
     restart: unless-stopped
-    mem_limit: 256m
+    # 256m was tight under Baileys reconnect spikes; host has headroom on oracle-a1.
+    mem_limit: 384m
+    memswap_limit: 384m
+    # Soft CPU share — avoid starving dgraph/web on the 2 OCPU A1.
+    cpus: 0.75
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
+      # /live is process liveness only (not WA linked). Keeps Docker restarting a hung Node.
       test:
         [
           "CMD",
@@ -235,10 +249,10 @@ services:
           "-e",
           "fetch('http://127.0.0.1:8080/live').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
-      interval: 15s
-      timeout: 5s
-      retries: 8
-      start_period: 20s
+      interval: 20s
+      timeout: 8s
+      retries: 5
+      start_period: 40s
 
 volumes:
   wa_auth:

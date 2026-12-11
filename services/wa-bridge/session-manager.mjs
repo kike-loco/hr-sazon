@@ -5,6 +5,22 @@ import pino from "pino";
 import QRCode from "qrcode";
 import { normalizeDigits, toJid } from "./normalize-phone.mjs";
 
+const MIN_RESTART_MS = 2_000;
+const MAX_RESTART_MS = 60_000;
+/** After this many consecutive auth/crypto failures, wipe session creds and force a fresh QR. */
+const AUTH_CORRUPTION_CLEAR_AFTER = 2;
+
+/**
+ * Baileys noise-handler / libsignal failures that leave creds unusable.
+ * @param {unknown} error
+ */
+export function isAuthCorruptionError(error) {
+  const message = String(error?.message ?? error ?? "");
+  return /unable to authenticate data|unsupported state|bad mac|invalid mac|session error|no session record|failed to decrypt/i.test(
+    message,
+  );
+}
+
 /**
  * @typedef {object} SessionHooks
  * @property {(recruiterId: string, from: string, text: string) => Promise<{ reply?: string, revoke?: string }>} [onInbound]
@@ -72,6 +88,8 @@ export class SessionManager {
       chats: new Map(),
       restartTimer: null,
       generation: 0,
+      failStreak: 0,
+      authFailStreak: 0,
     };
     this.sessions.set(recruiterId, session);
     void this.start(recruiterId);
@@ -185,6 +203,42 @@ export class SessionManager {
     }
   }
 
+  /** Wipe every recruiter auth dir (used before process exit on fatal crypto corruption). */
+  clearAllAuth() {
+    mkdirSync(this.authRoot, { recursive: true });
+    for (const name of readdirSync(this.authRoot)) {
+      rmSync(join(this.authRoot, name), { recursive: true, force: true });
+    }
+    for (const session of this.sessions.values()) {
+      session.ready = false;
+      session.starting = false;
+      session.qr = null;
+      session.phone = null;
+      session.failStreak = 0;
+      session.authFailStreak = 0;
+      session.chats?.clear?.();
+    }
+    console.warn("cleared all wa auth dirs under", this.authRoot);
+  }
+
+  /**
+   * Drop corrupted creds for one session so the next start emits a fresh QR.
+   * @param {string} recruiterId
+   * @param {unknown} [reason]
+   */
+  recoverCorruptedAuth(recruiterId, reason) {
+    console.error("wa auth corruption — clearing session", recruiterId, reason?.message ?? reason ?? "");
+    this.clearAuth(recruiterId);
+    const session = this.sessions.get(recruiterId);
+    if (!session) return;
+    session.ready = false;
+    session.starting = false;
+    session.qr = null;
+    session.phone = null;
+    session.authFailStreak = 0;
+    session.failStreak = 0;
+  }
+
   async logout(recruiterId) {
     const session = this.sessions.get(recruiterId);
     if (session?.restartTimer) clearTimeout(session.restartTimer);
@@ -263,10 +317,33 @@ export class SessionManager {
     }
   }
 
-  scheduleRestart(recruiterId, delayMs = 5000) {
+  /**
+   * Exponential backoff between reconnects to avoid restart storms after flaky WA closes.
+   * @param {string} recruiterId
+   * @param {number} [baseMs]
+   * @param {{ resetStreak?: boolean, authCorruption?: boolean }} [opts]
+   */
+  scheduleRestart(recruiterId, baseMs = 5_000, opts = {}) {
     const session = this.sessions.get(recruiterId);
     if (!session) return;
+    if (opts.authCorruption) {
+      session.authFailStreak = (session.authFailStreak ?? 0) + 1;
+      if (session.authFailStreak >= AUTH_CORRUPTION_CLEAR_AFTER) {
+        this.recoverCorruptedAuth(recruiterId, new Error("repeated auth/crypto failures"));
+      }
+    }
+    if (opts.resetStreak) {
+      session.failStreak = 0;
+    } else {
+      session.failStreak = Math.min((session.failStreak ?? 0) + 1, 8);
+    }
+    const streak = session.failStreak ?? 1;
+    const delayMs = Math.min(
+      MAX_RESTART_MS,
+      Math.max(MIN_RESTART_MS, baseMs) * 2 ** Math.max(0, streak - 1),
+    );
     if (session.restartTimer) clearTimeout(session.restartTimer);
+    console.log("wa restart scheduled", recruiterId, { delayMs, streak, authFailStreak: session.authFailStreak ?? 0 });
     session.restartTimer = setTimeout(() => {
       void this.start(recruiterId);
     }, delayMs);
@@ -341,6 +418,8 @@ export class SessionManager {
           session.ready = true;
           session.starting = false;
           session.qr = null;
+          session.failStreak = 0;
+          session.authFailStreak = 0;
           session.phone = socket.user?.id?.split(":")[0] ?? socket.user?.id ?? null;
           console.log("wa open", recruiterId, session.phone ?? "");
         }
@@ -348,13 +427,30 @@ export class SessionManager {
           if (isStale()) return;
           session.ready = false;
           session.starting = false;
-          const code = update.lastDisconnect?.error?.output?.statusCode;
+          const lastError = update.lastDisconnect?.error;
+          const code = lastError?.output?.statusCode;
           console.log("wa closed", recruiterId, code ?? "unknown");
-          if (code === DisconnectReason.loggedOut) {
+          const corruption = isAuthCorruptionError(lastError);
+          if (code === DisconnectReason.loggedOut || corruption) {
             session.qr = null;
             this.clearAuth(recruiterId);
+            if (corruption) session.authFailStreak = 0;
           }
-          this.scheduleRestart(recruiterId, code === DisconnectReason.loggedOut ? 1500 : 5000);
+          this.scheduleRestart(recruiterId, code === DisconnectReason.loggedOut || corruption ? 1_500 : 5_000, {
+            authCorruption: corruption,
+          });
+        }
+      });
+
+      // Surface decrypt/crypto throws that Baileys emits as 'error' without closing cleanly.
+      socket.ev.on("error", (error) => {
+        if (isStale()) return;
+        console.error("wa socket error", recruiterId, error);
+        if (isAuthCorruptionError(error)) {
+          void this.disposeSocket(session).then(() => {
+            this.recoverCorruptedAuth(recruiterId, error);
+            this.scheduleRestart(recruiterId, 2_000, { authCorruption: true });
+          });
         }
       });
 
@@ -386,7 +482,10 @@ export class SessionManager {
       if (!isStale()) {
         session.starting = false;
         console.error("start failed", recruiterId, error);
-        this.scheduleRestart(recruiterId, 2_000);
+        if (isAuthCorruptionError(error)) {
+          this.recoverCorruptedAuth(recruiterId, error);
+        }
+        this.scheduleRestart(recruiterId, 2_000, { authCorruption: isAuthCorruptionError(error) });
       }
     }
   }

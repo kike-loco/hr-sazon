@@ -4,9 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import { test, after } from "node:test";
-import { SessionManager } from "../session-manager.mjs";
+import { writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { SessionManager, isAuthCorruptionError } from "../session-manager.mjs";
 import { createBridgeServer } from "../server.mjs";
 import { normalizeDigits, safeSessionId } from "../normalize-phone.mjs";
+
+test("isAuthCorruptionError detects Baileys crypto failures", () => {
+  assert.equal(isAuthCorruptionError(new Error("Unsupported state or unable to authenticate data")), true);
+  assert.equal(isAuthCorruptionError(new Error("Bad MAC")), true);
+  assert.equal(isAuthCorruptionError(new Error("Timed Out")), false);
+});
 
 test("normalizeDigits applies Mexico 521 mobile prefix", () => {
   assert.equal(normalizeDigits("+52 55 1234 5678"), "5215512345678");
@@ -195,6 +202,58 @@ test("start failure schedules a retry instead of staying idle forever", async ()
   await new Promise((r) => setTimeout(r, 2200));
   assert.ok(attempts >= 2);
   const qr = await manager.qrJson("retry-me");
+  assert.equal(qr.qr, true);
+});
+
+test("clearAllAuth removes recruiter creds on disk", () => {
+  const root = mkdtempSync(join(tmpdir(), "wa-clear-"));
+  after(() => rmSync(root, { recursive: true, force: true }));
+  const sessionDir = join(root, "rec-crypto");
+  mkdirSync(sessionDir, { recursive: true });
+  writeFileSync(join(sessionDir, "creds.json"), "{}");
+  const manager = new SessionManager({ authRoot: root });
+  manager.clearAllAuth();
+  assert.equal(existsSync(join(sessionDir, "creds.json")), false);
+});
+
+test("auth corruption path clears session and retries with backoff", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wa-corrupt-"));
+  after(() => rmSync(root, { recursive: true, force: true }));
+  let attempts = 0;
+  const manager = new SessionManager({
+    authRoot: root,
+    hooks: {
+      async createSocket({ authDir }) {
+        attempts += 1;
+        writeFileSync(join(authDir, "creds.json"), JSON.stringify({ attempt: attempts }));
+        if (attempts === 1) {
+          throw new Error("Unsupported state or unable to authenticate data");
+        }
+        const ev = new EventEmitter();
+        const socket = Object.assign(ev, {
+          ev,
+          user: null,
+          async sendMessage() {
+            return { key: { id: "ok" } };
+          },
+          async end() {},
+        });
+        setTimeout(() => {
+          ev.emit("connection.update", { qr: "2@" + "z".repeat(40) });
+        }, 0);
+        return { socket };
+      },
+    },
+  });
+
+  manager.ensure("corrupt-me");
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(attempts, 1);
+  assert.equal(existsSync(join(root, "corrupt-me", "creds.json")), false);
+
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.ok(attempts >= 2);
+  const qr = await manager.qrJson("corrupt-me");
   assert.equal(qr.qr, true);
 });
 
