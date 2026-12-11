@@ -44,7 +44,7 @@ const DEMO: DemoPerson[] = [
     id: "demo-diego-soto",
     fullName: "Diego Soto",
     phone: "+34600111004",
-    status: "contacted",
+    status: "sourcing",
     summary: "Diego Soto · pendiente de ciudad",
     hasLicense: true,
   },
