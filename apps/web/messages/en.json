@@ -25,7 +25,6 @@
     "candidates": "Candidates",
     "jobs": "Jobs",
     "graph": "Graph",
-    "workflow": "Workflow",
     "prefills": "Prefills",
     "settings": "Settings",
     "signOut": "Sign out",
@@ -281,16 +280,6 @@
     "saveError": "Could not save the prefill. Try again.",
     "loadError": "Could not load prefills. Reload the page.",
     "empty": "No prefills yet. Add one above."
-  },
-  "workflow": {
-    "title": "How a turn runs",
-    "lede": "This is the graph LangGraph serializes. It is frozen: it cannot be run or edited from here.",
-    "loading": "Loading the graph…",
-    "loadError": "The graph did not load. Reload the page.",
-    "step": "step",
-    "start": "Start",
-    "end": "End",
-    "diagramLabel": "LangGraph workflow diagram"
   },
   "graph": {
     "title": "Inbound graph",

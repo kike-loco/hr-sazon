@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { readSession } from "./lib/auth";
 
-const open = ["/login", "/chat", "/perfil", "/workflow"];
+const open = ["/login", "/chat", "/perfil"];
 
 export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
@@ -13,9 +13,7 @@ export async function middleware(request: NextRequest) {
     || path.startsWith("/api/perfil")
     || path.startsWith("/api/wa/inbound")
     || path.startsWith("/api/session")
-    || path.startsWith("/api/workflow")
     || path.startsWith("/api/graph")
-    || path.startsWith("/api/session/e2e-enter")
   ) {
     return NextResponse.next();
   }

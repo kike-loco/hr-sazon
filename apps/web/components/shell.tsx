@@ -39,7 +39,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const t = useTranslations("common");
   const [who, setWho] = useState("");
   const bar = useRef<HTMLElement>(null);
-  const recruiter = !isPublic(path) && (path !== "/workflow" || who.length > 0);
+  const recruiter = !isPublic(path);
 
   useEffect(() => {
     if (bar.current) void enter(bar.current);

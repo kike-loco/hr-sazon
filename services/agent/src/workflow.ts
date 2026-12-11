@@ -39,7 +39,7 @@ async function cadenceNode(state: typeof TurnAnnotation.State) {
   };
 }
 
-/** Legacy screening diagram graph (still used by /workflow UI). */
+/** Legacy screening diagram graph (kept for export tooling; UI uses inbound). */
 const screeningGraph = new StateGraph(TurnAnnotation)
   .addNode("guard_input", passthrough)
   .addNode("extract", passthrough)
@@ -60,7 +60,7 @@ const screeningGraph = new StateGraph(TurnAnnotation)
 
 export const screeningTurn = screeningGraph.compile({ name: "screening-turn" });
 
-/** Frozen step graph for `/workflow` diagram (legacy screening). */
+/** Frozen step graph for legacy screening export. */
 export function langgraphWorkflowGraph() {
   return {
     id: "screening-turn",

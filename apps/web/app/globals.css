@@ -368,7 +368,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 .page-head .lede { margin-bottom: 0; max-width: 40rem; }
 
-.page-stack[data-page="workflow"] > .workflow-stage {
+.page-stack[data-page="graph"] > .graph-stage {
   min-width: 0;
 }
 

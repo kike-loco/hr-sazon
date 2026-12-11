@@ -16,7 +16,6 @@ import {
 } from "@xyflow/react";
 import dagre from "@dagrejs/dagre";
 import "@xyflow/react/dist/style.css";
-import workflowGraph from "@/lib/langgraph-graph.json";
 import inboundGraph from "@/lib/inbound-graph.json";
 
 type StepEntry = {
@@ -40,11 +39,6 @@ type GraphDoc = {
 
 const width = 240;
 const height = 88;
-
-const GRAPHS: Record<"workflow" | "inbound", GraphDoc> = {
-  workflow: workflowGraph as GraphDoc,
-  inbound: inboundGraph as GraphDoc,
-};
 
 function labelOf(entry: Entry): { id: string; detail: string; kind: string } {
   if (entry.type === "loop") {
@@ -107,7 +101,7 @@ function layout(entries: Entry[]): { nodes: Node[]; edges: Edge[] } {
 }
 
 function StageNode({ id, data }: NodeProps) {
-  const t = useTranslations("workflow");
+  const t = useTranslations("graph");
   const kind = String(data.kind ?? "");
   const detail = String(data.detail ?? "");
   const title = id === "__start" ? t("start") : id === "__end" ? t("end") : id;
@@ -122,16 +116,10 @@ function StageNode({ id, data }: NodeProps) {
 
 const nodeTypes = { stage: StageNode };
 
-/** Frozen LangGraph step-graph canvas (same UI as /workflow). */
-export function LangGraphDiagram({
-  graph = "workflow",
-  diagramLabel,
-}: {
-  graph?: "workflow" | "inbound";
-  diagramLabel?: string;
-}) {
-  const t = useTranslations("workflow");
-  const doc = GRAPHS[graph];
+/** Frozen LangGraph step-graph canvas for the inbound agent. */
+export function LangGraphDiagram({ diagramLabel }: { diagramLabel?: string } = {}) {
+  const t = useTranslations("graph");
+  const doc = inboundGraph as GraphDoc;
   const mapped = useMemo(() => layout(doc.stepGraph as Entry[]), [doc]);
   const { resolvedTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
@@ -150,13 +138,13 @@ export function LangGraphDiagram({
       delay: stagger(40),
       ease: "out(3)",
     });
-  }, [graph]);
+  }, []);
 
   return (
     <div
       className="langgraph-canvas"
       aria-label={diagramLabel ?? t("diagramLabel")}
-      data-graph={graph}
+      data-graph="inbound"
     >
       <ReactFlow
         nodes={mapped.nodes}

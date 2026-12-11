@@ -25,7 +25,6 @@
     "candidates": "Candidatos",
     "jobs": "Jobs",
     "graph": "Graph",
-    "workflow": "Workflow",
     "prefills": "Prefills",
     "settings": "Ajustes",
     "signOut": "Salir",
@@ -281,16 +280,6 @@
     "saveError": "No se pudo guardar el prefill. Inténtalo de nuevo.",
     "loadError": "No se pudieron cargar los prefills. Recarga la página.",
     "empty": "Aún no hay prefills. Añade uno arriba."
-  },
-  "workflow": {
-    "title": "Cómo corre un turno",
-    "lede": "Este es el grafo que serializa LangGraph. Está congelado: no se lanza ni se edita desde aquí.",
-    "loading": "Cargando el grafo…",
-    "loadError": "El grafo no cargó. Recarga la página.",
-    "step": "paso",
-    "start": "Inicio",
-    "end": "Fin",
-    "diagramLabel": "Diagrama del workflow de LangGraph"
   },
   "graph": {
     "title": "Grafo inbound",

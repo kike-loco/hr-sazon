@@ -20,7 +20,8 @@ export function SiteHeader() {
 
   const labels: Record<string, string> = {
     candidatos: t("candidates"),
-    workflow: t("workflow"),
+    graph: t("graph"),
+    jobs: t("jobs"),
     prefills: t("prefills"),
     settings: t("settings"),
   };

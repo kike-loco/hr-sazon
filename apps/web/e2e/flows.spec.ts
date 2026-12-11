@@ -15,13 +15,16 @@ async function login(page: Page) {
   await expect(page.locator('[data-page-title="candidates"]')).toBeVisible();
 }
 
-test("frozen workflow refuses writes", async ({ page, request }) => {
-  await page.goto("/workflow");
-  await expect(page.getByText("guard-input")).toBeVisible();
-  await expect(page.getByText("dowhile")).toBeVisible();
+test("frozen inbound graph refuses writes", async ({ page, request }) => {
+  await login(page);
+  await page.goto("/graph");
+  await expect(page.getByText("ingest")).toBeVisible();
+  await expect(page.getByText("route_complexity")).toBeVisible();
+  await expect(page.getByText("llm_fast")).toBeVisible();
+  await expect(page.getByText("finalize")).toBeVisible();
   await expect(page.getByRole("button", { name: /correr|ejecutar|run/i })).toHaveCount(0);
-  const response = await request.post("/api/workflow");
-  expect(response.status()).toBe(405);
+  const response = await request.post("/api/graph");
+  expect([404, 405]).toContain(response.status());
 });
 
 test("chat qualifies, drag moves the card, and a bad token stays shut", async ({ page }) => {
@@ -233,7 +236,7 @@ test("board nav has no Conversaciones link and chat toggles from a card", async 
   await expect(nav.getByRole("link", { name: "Conversaciones" })).toHaveCount(0);
   await expect(nav.locator('[data-nav="candidates"]')).toBeVisible();
   await expect(nav.locator('[data-nav="jobs"]')).toBeVisible();
-  await expect(nav.locator('[data-nav="workflow"]')).toBeVisible();
+  await expect(nav.locator('[data-nav="graph"]')).toBeVisible();
   await expect(nav.locator('[data-nav="prefills"]')).toBeVisible();
   await expect(nav.locator('[data-nav="settings"]')).toBeVisible();
 

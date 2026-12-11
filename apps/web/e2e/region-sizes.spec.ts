@@ -154,18 +154,18 @@ const regions: Region[] = [
     filled: 'className="ficha"',
   },
   {
-    name: "workflow canvas",
-    sizeClass: "mastra-canvas",
-    files: ["app/workflow/page.tsx", "components/mastra-diagram.tsx"],
-    skeleton: 'className="mastra-canvas skeleton"',
-    filled: 'className="mastra-canvas"',
+    name: "graph canvas",
+    sizeClass: "langgraph-canvas",
+    files: ["app/graph/page.tsx", "components/langgraph-diagram.tsx"],
+    skeleton: 'className="langgraph-canvas skeleton"',
+    filled: 'className="langgraph-canvas"',
   },
   {
-    name: "workflow node",
-    sizeClass: "mastra-node",
-    files: ["app/workflow/page.tsx", "components/mastra-diagram.tsx"],
-    skeleton: "mastra-node kind-",
-    filled: "mastra-node kind-",
+    name: "graph node",
+    sizeClass: "langgraph-node",
+    files: ["app/graph/page.tsx", "components/langgraph-diagram.tsx"],
+    skeleton: "langgraph-node kind-",
+    filled: "langgraph-node kind-",
   },
   {
     name: "shell bar",
@@ -371,9 +371,9 @@ test("capped regions scroll inside the box", async ({ page }) => {
   expect(thread.bubbleMax, "public chat bubble max-height").not.toBe("none");
   expect(["auto", "clip", "scroll"], "public chat bubble overflow").toContain(thread.bubbleOverflow);
 
-  await page.goto("/workflow");
-  await expect(page.locator(".mastra-canvas").first()).toBeVisible();
-  const canvas = await metrics(page, ".mastra-canvas");
-  expect(canvas.maxHeight, "workflow canvas max-height").not.toBe("none");
-  expect(["auto", "clip", "scroll"], "workflow canvas overflow").toContain(canvas.overflowY);
+  await page.goto("/graph");
+  await expect(page.locator(".langgraph-canvas").first()).toBeVisible();
+  const canvas = await metrics(page, ".langgraph-canvas");
+  expect(canvas.maxHeight, "graph canvas max-height").not.toBe("none");
+  expect(["auto", "clip", "scroll"], "graph canvas overflow").toContain(canvas.overflowY);
 });

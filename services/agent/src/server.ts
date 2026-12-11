@@ -2,7 +2,6 @@ import { createServer } from "node:http";
 import { runTurn, type Candidate, type Cadence, type TurnTrace } from "@sazon/screening";
 import { createRunId, getRun, listRuns } from "./runs.ts";
 import { inboundGraphSchema, runInboundMessage } from "./inbound-graph.ts";
-import { langgraphWorkflowGraph } from "./workflow.ts";
 
 const port = Number(process.env.PORT ?? 4111);
 
@@ -52,11 +51,6 @@ createServer(async (req, res) => {
 
   if (req.method === "GET" && url.pathname === "/health") {
     json(res, 200, { ok: true, engine: "langgraph" });
-    return;
-  }
-
-  if (req.method === "GET" && url.pathname === "/workflow") {
-    json(res, 200, langgraphWorkflowGraph());
     return;
   }
 

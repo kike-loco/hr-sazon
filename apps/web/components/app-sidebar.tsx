@@ -9,7 +9,6 @@ import {
   LayoutDashboardIcon,
   MessageSquareQuoteIcon,
   SettingsIcon,
-  WaypointsIcon,
 } from "lucide-react";
 import { BrandLockup } from "@/components/brand";
 import { NavUser } from "@/components/nav-user";
@@ -29,7 +28,6 @@ const itemDefs = [
   { titleKey: "candidates" as const, href: "/candidatos", icon: LayoutDashboardIcon },
   { titleKey: "jobs" as const, href: "/jobs", icon: BriefcaseIcon },
   { titleKey: "graph" as const, href: "/graph", icon: GitBranchIcon },
-  { titleKey: "workflow" as const, href: "/workflow", icon: WaypointsIcon },
   { titleKey: "prefills" as const, href: "/prefills", icon: MessageSquareQuoteIcon },
   { titleKey: "settings" as const, href: "/settings", icon: SettingsIcon },
 ];

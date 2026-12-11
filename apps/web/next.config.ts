@@ -20,8 +20,10 @@ const nextConfig: NextConfig = {
       { source: "/api/prefills", destination: `${pythonApi}/api/prefills` },
       { source: "/api/prefills/:path*", destination: `${pythonApi}/api/prefills/:path*` },
       { source: "/api/chat", destination: `${pythonApi}/api/chat` },
-      { source: "/api/workflow", destination: `${pythonApi}/api/workflow` },
     ];
+  },
+  async redirects() {
+    return [{ source: "/workflow", destination: "/graph", permanent: true }];
   },
 };
 

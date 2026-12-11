@@ -24,7 +24,7 @@ type AgentRun = {
   error?: string;
 };
 
-/** Same frozen LangGraph canvas skeleton as /workflow (start → steps → end). */
+/** Frozen LangGraph canvas skeleton (start → steps → end). */
 const skeletonNodes = [
   { id: "start", kind: "start" },
   { id: "ingest", kind: "step" },
@@ -80,7 +80,7 @@ export default function GraphPage() {
         <p className="lede">{t("lede")}</p>
         <p className="live" role="status">{note}</p>
       </header>
-      <Stage className="workflow-stage">
+      <Stage className="graph-stage">
         {phase === "loading" ? (
           <div className="langgraph-canvas skeleton" aria-busy="true" inert aria-hidden="true">
             <div className="langgraph-skel-track">
@@ -97,9 +97,7 @@ export default function GraphPage() {
           </div>
         ) : null}
         {phase === "error" ? <p role="alert">{t("loadError")}</p> : null}
-        {phase === "ready" ? (
-          <Diagram graph="inbound" diagramLabel={t("diagramLabel")} />
-        ) : null}
+        {phase === "ready" ? <Diagram diagramLabel={t("diagramLabel")} /> : null}
       </Stage>
 
       <section className="graph-runs" aria-label={t("runsLabel")} data-panel="graph-runs">
