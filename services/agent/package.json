@@ -4,10 +4,13 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "start": "node --experimental-strip-types src/server.ts"
+    "start": "node --experimental-strip-types src/server.ts",
+    "test": "node --experimental-strip-types --test test/*.ts"
   },
   "dependencies": {
-    "@mastra/core": "^1.8.0",
+    "@langchain/core": "^1.5.4",
+    "@langchain/langgraph": "^1.7.8",
+    "@langchain/openai": "^1.8.8",
     "@sazon/screening": "*",
     "zod": "^3.24.2"
   }

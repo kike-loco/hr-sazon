@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { mastraWorkflowGraph } from "./workflow.ts";
+import { langgraphWorkflowGraph } from "./workflow.ts";
 
-const target = new URL("../../../apps/web/lib/mastra-graph.json", import.meta.url);
-writeFileSync(target, `${JSON.stringify(mastraWorkflowGraph(), null, 2)}\n`);
+const target = new URL("../../../apps/web/lib/langgraph-graph.json", import.meta.url);
+writeFileSync(target, `${JSON.stringify(langgraphWorkflowGraph(), null, 2)}\n`);

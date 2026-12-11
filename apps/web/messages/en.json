@@ -24,6 +24,7 @@
     "home": "Home",
     "candidates": "Candidates",
     "jobs": "Jobs",
+    "graph": "Graph",
     "workflow": "Workflow",
     "prefills": "Prefills",
     "settings": "Settings",
@@ -290,6 +291,24 @@
     "start": "Start",
     "end": "End",
     "diagramLabel": "LangGraph workflow diagram"
+  },
+  "graph": {
+    "title": "Inbound graph",
+    "lede": "LangGraph handles every inbound message: ingest → route → fast|smart → finalize. Recent runs show below.",
+    "loading": "Loading the graph…",
+    "loadError": "The graph did not load. Reload the page.",
+    "step": "step",
+    "start": "Start",
+    "end": "End",
+    "diagramLabel": "LangGraph inbound diagram (fast / smart)",
+    "runsLabel": "Agent runs",
+    "runsTitle": "Recent runs",
+    "runsEmpty": "No runs yet. Send a message in the candidate chat.",
+    "refresh": "Refresh",
+    "modelUnknown": "model ?",
+    "detailInput": "Input:",
+    "detailOutput": "Output:",
+    "detailPath": "Nodes:"
   },
   "notFound": {
     "title": "Not found",

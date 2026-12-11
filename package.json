@@ -7,7 +7,7 @@
     "apps/web"
   ],
   "scripts": {
-    "test": "npm test -w @sazon/screening",
+    "test": "npm test -w @sazon/screening && npm test -w @sazon/agent && npm run test:contracts -w @sazon/web",
     "dev": "npm run dev -w @sazon/web",
     "build": "npm run build -w @sazon/web"
   }

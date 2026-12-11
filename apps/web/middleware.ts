@@ -8,7 +8,15 @@ export async function middleware(request: NextRequest) {
   // Next collects `/_not-found` during `next build`; never redirect it.
   if (path === "/_not-found" || path.startsWith("/_not-found/")) return NextResponse.next();
   if (open.some((item) => path === item || path.startsWith(`${item}/`))) return NextResponse.next();
-  if (path.startsWith("/api/chat") || path.startsWith("/api/perfil") || path.startsWith("/api/wa/inbound") || path.startsWith("/api/session") || path.startsWith("/api/workflow")) {
+  if (
+    path.startsWith("/api/chat")
+    || path.startsWith("/api/perfil")
+    || path.startsWith("/api/wa/inbound")
+    || path.startsWith("/api/session")
+    || path.startsWith("/api/workflow")
+    || path.startsWith("/api/graph")
+    || path.startsWith("/api/session/e2e-enter")
+  ) {
     return NextResponse.next();
   }
   const session = await readSession(request.cookies.get("hr_session")?.value);

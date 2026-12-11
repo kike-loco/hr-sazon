@@ -1,0 +1,41 @@
+{
+  "id": "inbound-message",
+  "name": "Inbound message",
+  "stepGraph": [
+    {
+      "type": "step",
+      "step": {
+        "id": "ingest",
+        "description": "Normaliza el mensaje entrante como input del grafo."
+      }
+    },
+    {
+      "type": "step",
+      "step": {
+        "id": "route_complexity",
+        "description": "Elige fast (auto:fast) o smart (auto:max) según complejidad."
+      }
+    },
+    {
+      "type": "step",
+      "step": {
+        "id": "llm_fast",
+        "description": "Respuesta rápida vía FreeLLMAPI auto:fast."
+      }
+    },
+    {
+      "type": "step",
+      "step": {
+        "id": "llm_smart",
+        "description": "Respuesta con thinking vía FreeLLMAPI auto:max."
+      }
+    },
+    {
+      "type": "step",
+      "step": {
+        "id": "finalize",
+        "description": "Persiste el run y deja logs inspectables."
+      }
+    }
+  ]
+}

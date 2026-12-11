@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   BriefcaseIcon,
+  GitBranchIcon,
   LayoutDashboardIcon,
   MessageSquareQuoteIcon,
   SettingsIcon,
@@ -27,6 +28,7 @@ import {
 const itemDefs = [
   { titleKey: "candidates" as const, href: "/candidatos", icon: LayoutDashboardIcon },
   { titleKey: "jobs" as const, href: "/jobs", icon: BriefcaseIcon },
+  { titleKey: "graph" as const, href: "/graph", icon: GitBranchIcon },
   { titleKey: "workflow" as const, href: "/workflow", icon: WaypointsIcon },
   { titleKey: "prefills" as const, href: "/prefills", icon: MessageSquareQuoteIcon },
   { titleKey: "settings" as const, href: "/settings", icon: SettingsIcon },

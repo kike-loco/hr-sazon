@@ -24,6 +24,7 @@
     "home": "Inicio",
     "candidates": "Candidatos",
     "jobs": "Jobs",
+    "graph": "Graph",
     "workflow": "Workflow",
     "prefills": "Prefills",
     "settings": "Ajustes",
@@ -290,6 +291,24 @@
     "start": "Inicio",
     "end": "Fin",
     "diagramLabel": "Diagrama del workflow de LangGraph"
+  },
+  "graph": {
+    "title": "Grafo inbound",
+    "lede": "LangGraph procesa cada mensaje entrante: ingest → route → fast|smart → finalize. Los runs recientes aparecen abajo.",
+    "loading": "Cargando el grafo…",
+    "loadError": "El grafo no cargó. Recarga la página.",
+    "step": "paso",
+    "start": "Inicio",
+    "end": "Fin",
+    "diagramLabel": "Diagrama LangGraph inbound (fast / smart)",
+    "runsLabel": "Runs del agente",
+    "runsTitle": "Runs recientes",
+    "runsEmpty": "Aún no hay runs. Envía un mensaje en el chat del candidato.",
+    "refresh": "Actualizar",
+    "modelUnknown": "modelo ?",
+    "detailInput": "Input:",
+    "detailOutput": "Output:",
+    "detailPath": "Nodos:"
   },
   "notFound": {
     "title": "No encontrado",

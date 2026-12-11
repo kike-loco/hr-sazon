@@ -29,6 +29,11 @@ services:
   langgraph:
     environment:
       FIREBASE_AUTH_EMULATOR_HOST: ""
+      FREELLMAPI_UNIFIED_KEY: ${FREELLMAPI_UNIFIED_KEY:-${OPENROUTER_API_KEY:-}}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-${FREELLMAPI_UNIFIED_KEY:-}}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://api.litiger.ai/freellm/v1/chat/completions}
+      FREELLMAPI_MODEL_FAST: ${FREELLMAPI_MODEL_FAST:-auto:fast}
+      FREELLMAPI_MODEL_SMART: ${FREELLMAPI_MODEL_SMART:-auto:max}
 
   wa:
     # Docker-network only in prod (no host publish of Baileys bridge).

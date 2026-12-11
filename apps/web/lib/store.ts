@@ -377,13 +377,26 @@ export async function createManualCandidate(
   return candidate;
 }
 
-async function throughAgent(candidate: Candidate, text: string): Promise<Candidate> {
+async function throughAgent(
+  candidate: Candidate,
+  text: string,
+  options?: { channel?: string; skipReply?: boolean },
+): Promise<Candidate> {
   const url = process.env.MASTRA_URL || process.env.AGENT_URL;
-  if (!url) return runTurn(candidate, text, new Date(), process.env.PUBLIC_ORIGIN).candidate;
+  if (!url) {
+    if (options?.skipReply) return candidate;
+    return runTurn(candidate, text, new Date(), process.env.PUBLIC_ORIGIN).candidate;
+  }
   const response = await fetch(`${url.replace(/\/$/, "")}/turn`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ candidate, text, origin: process.env.PUBLIC_ORIGIN }),
+    body: JSON.stringify({
+      candidate,
+      text,
+      origin: process.env.PUBLIC_ORIGIN,
+      channel: options?.channel ?? candidate.channel,
+      skipReply: options?.skipReply === true,
+    }),
   });
   if (!response.ok) throw new Error("agent");
   const body = (await response.json()) as { candidate: Candidate };
@@ -408,7 +421,10 @@ export async function speak(id: string | undefined, text: string, channel: "web"
   return next;
 }
 
-/** Inbound WhatsApp from a candidate: store the user message only — no agent auto-reply. */
+/**
+ * Inbound WhatsApp from a candidate: store the user message and run LangGraph
+ * for logging/routing. Does not auto-reply on WhatsApp (recruiter-driven).
+ */
 export async function receiveWhatsAppMessage(
   phone: string,
   text: string,
@@ -442,7 +458,14 @@ export async function receiveWhatsAppMessage(
     .filter((item) => item.recruiterId === owner.recruiterId && isLikelyWaLid(item.phone))
     .map((item) => item.id);
   if (ghostIds.length) await deleteCandidatesById(ghostIds);
-  return candidate;
+
+  if (!body) return candidate;
+  try {
+    // Register inbound on LangGraph without appending an assistant WhatsApp reply.
+    return await throughAgent(candidate, body, { channel: "whatsapp", skipReply: true });
+  } catch {
+    return candidate;
+  }
 }
 
 export type MoveCandidateResult =
