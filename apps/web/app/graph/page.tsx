@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const Diagram = dynamic(
-  () => import("@/components/inbound-graph-diagram").then((mod) => mod.InboundGraphDiagram),
+  () => import("@/components/langgraph-diagram").then((mod) => mod.LangGraphDiagram),
   { ssr: false },
 );
 
@@ -24,12 +24,15 @@ type AgentRun = {
   error?: string;
 };
 
+/** Same frozen LangGraph canvas skeleton as /workflow (start → steps → end). */
 const skeletonNodes = [
-  "ingest",
-  "route_complexity",
-  "llm_fast",
-  "llm_smart",
-  "finalize",
+  { id: "start", kind: "start" },
+  { id: "ingest", kind: "step" },
+  { id: "route_complexity", kind: "step" },
+  { id: "llm_fast", kind: "step" },
+  { id: "llm_smart", kind: "step" },
+  { id: "finalize", kind: "step" },
+  { id: "end", kind: "end" },
 ] as const;
 
 export default function GraphPage() {
@@ -40,7 +43,6 @@ export default function GraphPage() {
   const [note, setNote] = useState("");
 
   const selected = runs.find((run) => run.id === selectedId) ?? runs[0] ?? null;
-  const activeNodes = selected?.nodes.map((item) => item.node) ?? [];
 
   const loadRuns = useCallback(async () => {
     try {
@@ -48,16 +50,14 @@ export default function GraphPage() {
       if (!response.ok) throw new Error("runs");
       const body = (await response.json()) as { runs?: AgentRun[] };
       setRuns(Array.isArray(body.runs) ? body.runs : []);
-      setPhase("ready");
     } catch {
-      setPhase((prev) => (prev === "loading" ? "error" : prev));
+      /* keep prior runs */
     }
   }, []);
 
   useEffect(() => {
     void fetch("/api/graph").then((response) => {
-      if (!response.ok) setPhase("error");
-      else setPhase("ready");
+      setPhase(response.ok ? "ready" : "error");
     }).catch(() => setPhase("error"));
     void loadRuns();
     const timer = window.setInterval(() => void loadRuns(), 4000);
@@ -80,14 +80,16 @@ export default function GraphPage() {
         <p className="lede">{t("lede")}</p>
         <p className="live" role="status">{note}</p>
       </header>
-      <Stage className="workflow-stage graph-stage">
+      <Stage className="workflow-stage">
         {phase === "loading" ? (
           <div className="langgraph-canvas skeleton" aria-busy="true" inert aria-hidden="true">
             <div className="langgraph-skel-track">
-              {skeletonNodes.map((id) => (
-                <article key={id} className="langgraph-node kind-step" data-node={id}>
-                  <span>step</span>
-                  <strong>{id}</strong>
+              {skeletonNodes.map((node) => (
+                <article key={node.id} className={`langgraph-node kind-${node.kind}`} data-node={node.id}>
+                  <span>{node.kind}</span>
+                  <strong>
+                    {node.id === "start" ? t("start") : node.id === "end" ? t("end") : node.id}
+                  </strong>
                   <p>{t("step")}</p>
                 </article>
               ))}
@@ -95,7 +97,9 @@ export default function GraphPage() {
           </div>
         ) : null}
         {phase === "error" ? <p role="alert">{t("loadError")}</p> : null}
-        {phase === "ready" ? <Diagram activeNodes={activeNodes} /> : null}
+        {phase === "ready" ? (
+          <Diagram graph="inbound" diagramLabel={t("diagramLabel")} />
+        ) : null}
       </Stage>
 
       <section className="graph-runs" aria-label={t("runsLabel")} data-panel="graph-runs">
