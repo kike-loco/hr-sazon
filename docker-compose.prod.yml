@@ -29,8 +29,12 @@ services:
         condition: service_started
 
   langgraph:
+    # Host :4111 is litiger-mastra; publish HR Agent Server elsewhere for Caddy /lg.
+    ports:
+      - "127.0.0.1:4113:4111"
     environment:
       FIREBASE_AUTH_EMULATOR_HOST: ""
+      LANGSMITH_TRACING: "false"
       FREELLMAPI_UNIFIED_KEY: ${FREELLMAPI_UNIFIED_KEY:-${OPENROUTER_API_KEY:-}}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-${FREELLMAPI_UNIFIED_KEY:-}}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://api.litiger.ai/freellm/v1/chat/completions}
