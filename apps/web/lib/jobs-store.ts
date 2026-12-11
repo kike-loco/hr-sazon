@@ -45,6 +45,7 @@ function normalize(input: JobInput): Omit<Job, "id" | "updatedAt"> {
     location: (input.location ?? "").trim(),
     employmentType: (input.employmentType ?? "").trim(),
     notes: (input.notes ?? "").trim(),
+    status: "open",
   };
 }
 
