@@ -5,9 +5,12 @@ import { useTranslations } from "next-intl";
 import { DummyQr } from "@/components/dummy-qr";
 import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
 
-type Kind = "real" | "waiting" | "dummy";
+type Kind = "real" | "waiting" | "dummy" | "error";
+type PublicKind = "real" | "waiting" | "dummy";
 
 const POLL_MS = 1500;
+/** After this many failed PNG polls with no payload/dataUrl, surface a clear error. */
+const MAX_WAIT_MS = 45_000;
 const WA_SIM_ON = ALLOW_WA_SIMULATE;
 
 function isImageDataUrl(value: string | null | undefined): value is string {
@@ -24,33 +27,50 @@ function isBaileysPayload(value: string | null | undefined): value is string {
  */
 export function WaQrImage({
   tryReal,
+  offline = false,
   dataUrl,
   payload,
   onKind,
 }: {
   tryReal: boolean;
+  /** Bridge HTTP unreachable / misconfigured — do not pretend QR is still generating. */
+  offline?: boolean;
   dataUrl?: string | null;
   payload?: string | null;
-  onKind?: (kind: Kind) => void;
+  onKind?: (kind: PublicKind) => void;
 }) {
   const t = useTranslations("a11y");
+  const tChat = useTranslations("chat");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [kind, setKind] = useState<Kind>(tryReal ? "waiting" : WA_SIM_ON ? "dummy" : "waiting");
+  const [kind, setKind] = useState<Kind>(
+    offline ? "error" : tryReal ? "waiting" : WA_SIM_ON ? "dummy" : "waiting",
+  );
   const [imgSrc, setImgSrc] = useState("");
+  const [errorDetail, setErrorDetail] = useState("");
 
   useEffect(() => {
-    onKind?.(kind);
+    const publicKind: PublicKind = kind === "error" || kind === "waiting" ? "waiting" : kind;
+    onKind?.(publicKind);
   }, [kind, onKind]);
 
   useEffect(() => {
+    if (offline) {
+      setKind("error");
+      setImgSrc("");
+      setErrorDetail(tChat("noBridge"));
+      return;
+    }
+
     if (!tryReal) {
       setKind(WA_SIM_ON ? "dummy" : "waiting");
       setImgSrc("");
+      setErrorDetail("");
       return;
     }
 
     let stop = false;
     let objectUrl = "";
+    const startedAt = Date.now();
 
     function clearUrl() {
       if (objectUrl) {
@@ -70,7 +90,10 @@ export function WaQrImage({
           errorCorrectionLevel: "M",
           color: { dark: "#111111", light: "#ffffff" },
         });
-        if (!stop) setKind("real");
+        if (!stop) {
+          setErrorDetail("");
+          setKind("real");
+        }
         return true;
       } catch {
         return false;
@@ -81,24 +104,38 @@ export function WaQrImage({
       if (!isImageDataUrl(url)) return false;
       if (!stop) {
         setImgSrc(url);
+        setErrorDetail("");
         setKind("real");
       }
       return true;
     }
 
     async function paintPng() {
-      const response = await fetch("/api/wa/qr", { credentials: "same-origin", cache: "no-store" });
-      const type = response.headers.get("content-type") ?? "";
-      if (!response.ok || !type.includes("image/")) return false;
-      const blob = await response.blob();
-      if (blob.size < 64) return false;
-      clearUrl();
-      objectUrl = URL.createObjectURL(blob);
-      if (!stop) {
-        setImgSrc(objectUrl);
-        setKind("real");
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 8_000);
+      try {
+        const response = await fetch("/api/wa/qr", {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const type = response.headers.get("content-type") ?? "";
+        if (!response.ok || !type.includes("image/")) return false;
+        const blob = await response.blob();
+        if (blob.size < 64) return false;
+        clearUrl();
+        objectUrl = URL.createObjectURL(blob);
+        if (!stop) {
+          setImgSrc(objectUrl);
+          setErrorDetail("");
+          setKind("real");
+        }
+        return true;
+      } catch {
+        return false;
+      } finally {
+        window.clearTimeout(timer);
       }
-      return true;
     }
 
     async function tick() {
@@ -115,7 +152,15 @@ export function WaQrImage({
           await new Promise((resolve) => window.setTimeout(resolve, POLL_MS * 2));
           continue;
         }
-        if (!stop) setKind((current) => (current === "real" ? current : "waiting"));
+        if (!stop) {
+          if (Date.now() - startedAt >= MAX_WAIT_MS) {
+            setKind("error");
+            setErrorDetail(tChat("qrTimeout"));
+            await new Promise((resolve) => window.setTimeout(resolve, POLL_MS * 4));
+            continue;
+          }
+          setKind((current) => (current === "real" ? current : "waiting"));
+        }
         await new Promise((resolve) => window.setTimeout(resolve, POLL_MS));
       }
     }
@@ -125,14 +170,22 @@ export function WaQrImage({
       stop = true;
       clearUrl();
     };
-  }, [tryReal, dataUrl, payload]);
+  }, [tryReal, offline, dataUrl, payload, tChat]);
 
-  if (!tryReal && kind === "dummy" && WA_SIM_ON) {
+  if (!tryReal && !offline && kind === "dummy" && WA_SIM_ON) {
     return <DummyQr size={280} />;
   }
 
+  const placeholder =
+    kind === "error"
+      ? errorDetail || tChat("qrTimeout")
+      : tChat("generatingQr");
+
   return (
-    <div className="wa-qr-frame" data-qr-surface={kind === "real" ? "real" : "waiting"}>
+    <div
+      className="wa-qr-frame"
+      data-qr-surface={kind === "real" ? "real" : kind === "error" ? "error" : "waiting"}
+    >
       <canvas
         ref={canvasRef}
         width={280}
@@ -159,20 +212,25 @@ export function WaQrImage({
       ) : null}
       {kind !== "real" ? (
         <div
+          role="status"
+          aria-live="polite"
           style={{
             width: 280,
             height: 280,
             display: "grid",
             placeItems: "center",
-            background: "var(--surface-2, #111827)",
-            color: "var(--muted, #9ca3af)",
+            background: kind === "error" ? "#fef2f2" : "#f3f4f6",
+            color: kind === "error" ? "#991b1b" : "#111827",
+            border: kind === "error" ? "1px solid #fecaca" : "1px solid #e5e7eb",
             borderRadius: 12,
             fontSize: 14,
+            fontWeight: 500,
+            lineHeight: 1.4,
             textAlign: "center",
-            padding: 16,
+            padding: 20,
           }}
         >
-          Generando código QR…
+          {placeholder}
         </div>
       ) : null}
     </div>

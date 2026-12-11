@@ -1,3 +1,5 @@
+const BRIDGE_TIMEOUT_MS = 8_000;
+
 function base() {
   return process.env.WHATSAPP_BRIDGE_URL?.replace(/\/$/, "") ?? "";
 }
@@ -11,6 +13,26 @@ function headers(): HeadersInit {
 
 function sessionPath(recruiterId: string, suffix: string) {
   return `${base()}/sessions/${encodeURIComponent(recruiterId)}${suffix}`;
+}
+
+function bridgeSignal(ms = BRIDGE_TIMEOUT_MS): AbortSignal {
+  return AbortSignal.timeout(ms);
+}
+
+async function bridgeFetch(url: string, init: RequestInit = {}): Promise<Response | null> {
+  try {
+    return await fetch(url, {
+      ...init,
+      cache: "no-store",
+      signal: init.signal ?? bridgeSignal(),
+      headers: {
+        ...headers(),
+        ...(init.headers ?? {}),
+      },
+    });
+  } catch {
+    return null;
+  }
 }
 
 function safeDataUrl(value: unknown): string | null {
@@ -29,6 +51,7 @@ function safePayload(value: unknown): string | null {
 
 export type BridgeSessionStatus = {
   ready: boolean;
+  /** True only when the bridge HTTP API answered. Configured URL alone is not enough. */
   bridge: boolean;
   pairing?: string;
   phone?: string | null;
@@ -39,18 +62,20 @@ export type BridgeSessionStatus = {
 
 export async function bridgeHealth(recruiterId: string): Promise<BridgeSessionStatus> {
   const url = base();
-  if (!url || !recruiterId) return { ready: false, bridge: false };
-  const response = await fetch(sessionPath(recruiterId, "/qr.json"), {
-    headers: headers(),
-    cache: "no-store",
-  }).catch(() => null);
+  if (!url || !recruiterId) return { ready: false, bridge: false, pairing: "unconfigured" };
+
+  const response = await bridgeFetch(sessionPath(recruiterId, "/qr.json"));
   if (!response?.ok) {
-    const fallback = await fetch(sessionPath(recruiterId, "/status"), {
-      headers: headers(),
-      cache: "no-store",
-    }).catch(() => null);
-    if (!fallback?.ok) return { ready: false, bridge: Boolean(url) };
-    const body = (await fallback.json()) as { ready?: boolean; pairing?: string; phone?: string | null };
+    const fallback = await bridgeFetch(sessionPath(recruiterId, "/status"));
+    if (!fallback?.ok) {
+      // Never report bridge:true just because WHATSAPP_BRIDGE_URL is set — that caused
+      // the prod UI to hang on "Generating QR…" while the wa container was dead.
+      return { ready: false, bridge: false, pairing: "unreachable" };
+    }
+    const body = (await fallback.json().catch(() => null)) as
+      | { ready?: boolean; pairing?: string; phone?: string | null }
+      | null;
+    if (!body) return { ready: false, bridge: false, pairing: "unreachable" };
     return {
       ready: Boolean(body.ready),
       bridge: true,
@@ -58,14 +83,17 @@ export async function bridgeHealth(recruiterId: string): Promise<BridgeSessionSt
       phone: body.phone ?? null,
     };
   }
-  const body = (await response.json()) as {
+
+  const body = (await response.json().catch(() => null)) as {
     ready?: boolean;
     pairing?: string;
     phone?: string | null;
     qr?: boolean;
     dataUrl?: string | null;
     payload?: string | null;
-  };
+  } | null;
+  if (!body) return { ready: false, bridge: false, pairing: "unreachable" };
+
   return {
     ready: Boolean(body.ready),
     bridge: true,
@@ -80,10 +108,7 @@ export async function bridgeHealth(recruiterId: string): Promise<BridgeSessionSt
 export async function bridgeQr(recruiterId: string): Promise<Buffer | null> {
   const url = base();
   if (!url || !recruiterId) return null;
-  const response = await fetch(sessionPath(recruiterId, "/qr"), {
-    headers: headers(),
-    cache: "no-store",
-  }).catch(() => null);
+  const response = await bridgeFetch(sessionPath(recruiterId, "/qr"));
   if (!response || response.status === 204 || !response.ok) return null;
   const buffer = Buffer.from(await response.arrayBuffer());
   // PNG magic bytes
@@ -101,13 +126,10 @@ export type WaChat = {
 export async function bridgeChats(recruiterId: string): Promise<WaChat[]> {
   const url = base();
   if (!url || !recruiterId) return [];
-  const response = await fetch(sessionPath(recruiterId, "/conversations"), {
-    headers: headers(),
-    cache: "no-store",
-  }).catch(() => null);
+  const response = await bridgeFetch(sessionPath(recruiterId, "/conversations"));
   if (!response?.ok) return [];
-  const body = (await response.json()) as { chats?: WaChat[] };
-  return body.chats ?? [];
+  const body = (await response.json().catch(() => null)) as { chats?: WaChat[] } | null;
+  return body?.chats ?? [];
 }
 
 export async function bridgeSend(
@@ -117,14 +139,11 @@ export async function bridgeSend(
 ): Promise<boolean> {
   const url = base();
   if (!url || !recruiterId) return false;
-  const response = await fetch(sessionPath(recruiterId, "/send"), {
+  const response = await bridgeFetch(sessionPath(recruiterId, "/send"), {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...headers(),
-    },
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({ to, body: text, text }),
-  }).catch(() => null);
+  });
   if (!response) return false;
   if (!response.ok) {
     // Surface bridge JSON when present (503 not ready, etc.) without throwing.

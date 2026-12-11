@@ -224,6 +224,8 @@ services:
       dgraph-acl-init:
         condition: service_completed_successfully
     networks: [hr]
+    # Baileys can crash on noise/crypto glitches; always come back so QR linking works.
+    restart: unless-stopped
     mem_limit: 256m
     healthcheck:
       test:

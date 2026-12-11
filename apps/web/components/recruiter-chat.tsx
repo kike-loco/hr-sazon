@@ -104,13 +104,14 @@ export function RecruiterChat({
   const [sendPhase, setSendPhase] = useState<"idle" | "loading" | "error">("idle");
   const [health, setHealth] = useState<Health>({
     ready: false,
-    bridge: true,
+    bridge: false,
     dataUrl: null,
     payload: null,
   });
   const [waPhase, setWaPhase] = useState<"loading" | "ready">("loading");
   const [simulated, setSimulated] = useState(false);
   const [qrKind, setQrKind] = useState<"real" | "waiting" | "dummy">("dummy");
+  const [statusTick, setStatusTick] = useState(0);
   const [present, setPresent] = useState(open);
   const [panel, setPanel] = useState<HTMLElement | null>(null);
   const [draft, setDraft] = useState("");
@@ -183,23 +184,42 @@ export function RecruiterChat({
   useEffect(() => {
     let stop = false;
     async function load() {
-      const response = await fetch("/api/wa/status");
-      if (!response.ok || stop) return;
-      const body = (await response.json()) as Health;
-      setHealth({
-        ready: Boolean(body.ready),
-        bridge: body.bridge !== false,
-        pairing: body.pairing,
-        dataUrl:
-          typeof body.dataUrl === "string" && body.dataUrl.startsWith("data:image/")
-            ? body.dataUrl
-            : null,
-        payload:
-          typeof body.payload === "string" && body.payload.startsWith("2@")
-            ? body.payload
-            : null,
-      });
-      setWaPhase("ready");
+      try {
+        const controller = new AbortController();
+        const abortTimer = window.setTimeout(() => controller.abort(), 12_000);
+        const response = await fetch("/api/wa/status", {
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: controller.signal,
+        });
+        window.clearTimeout(abortTimer);
+        if (stop) return;
+        if (!response.ok) {
+          setHealth({ ready: false, bridge: false, dataUrl: null, payload: null });
+          setWaPhase("ready");
+          return;
+        }
+        const body = (await response.json()) as Health;
+        setHealth({
+          ready: Boolean(body.ready),
+          bridge: body.bridge === true,
+          pairing: body.pairing,
+          dataUrl:
+            typeof body.dataUrl === "string" && body.dataUrl.startsWith("data:image/")
+              ? body.dataUrl
+              : null,
+          payload:
+            typeof body.payload === "string" && body.payload.startsWith("2@")
+              ? body.payload
+              : null,
+        });
+        setWaPhase("ready");
+      } catch {
+        if (!stop) {
+          setHealth({ ready: false, bridge: false, dataUrl: null, payload: null });
+          setWaPhase("ready");
+        }
+      }
     }
     void load();
     const timer = window.setInterval(() => void load(), 4000);
@@ -207,7 +227,7 @@ export function RecruiterChat({
       stop = true;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [statusTick]);
 
   const linked = health.ready || (WA_SIM_ON && simulated);
 
@@ -475,6 +495,7 @@ export function RecruiterChat({
                 </p>
                 <WaQrImage
                   tryReal={Boolean(health.bridge) && !health.ready}
+                  offline={!health.bridge}
                   dataUrl={health.dataUrl}
                   payload={health.payload}
                   onKind={onQrKind}
@@ -486,6 +507,17 @@ export function RecruiterChat({
                       ? t("noBridge")
                       : t("bridgeNoQr")}
                 </p>
+                {health.bridge === false ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    data-action="retry-wa-bridge"
+                    onClick={() => setStatusTick((n) => n + 1)}
+                  >
+                    {t("retryBridge")}
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   className="w-full"

@@ -24,3 +24,13 @@ const manager = new SessionManager({
 
 createBridgeServer({ manager, token, port });
 console.log(`wa-bridge listening on :${port} (maxSessions=${maxSessions})`);
+
+/** Baileys noise/crypto bugs can throw outside async handlers and kill Node. Exit so Docker restarts. */
+function fatal(kind, error) {
+  console.error(kind, error);
+  // Flush logs, then exit — compose `restart: unless-stopped` brings the bridge back.
+  setTimeout(() => process.exit(1), 50).unref?.();
+}
+
+process.on("uncaughtException", (error) => fatal("uncaughtException", error));
+process.on("unhandledRejection", (error) => fatal("unhandledRejection", error));

@@ -160,6 +160,44 @@ test("HTTP requires bearer and scopes by session id", async () => {
   assert.equal(badId.status, 400);
 });
 
+test("start failure schedules a retry instead of staying idle forever", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wa-retry-"));
+  after(() => rmSync(root, { recursive: true, force: true }));
+  let attempts = 0;
+  const manager = new SessionManager({
+    authRoot: root,
+    hooks: {
+      async createSocket() {
+        attempts += 1;
+        if (attempts === 1) throw new Error("boom");
+        const ev = new EventEmitter();
+        const socket = Object.assign(ev, {
+          ev,
+          user: null,
+          async sendMessage() {
+            return { key: { id: "ok" } };
+          },
+          async end() {},
+        });
+        setTimeout(() => {
+          ev.emit("connection.update", { qr: "2@" + "y".repeat(40) });
+        }, 0);
+        return { socket };
+      },
+    },
+  });
+
+  manager.ensure("retry-me");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(attempts, 1);
+  assert.equal(manager.status("retry-me").pairing, "idle");
+
+  await new Promise((r) => setTimeout(r, 2200));
+  assert.ok(attempts >= 2);
+  const qr = await manager.qrJson("retry-me");
+  assert.equal(qr.qr, true);
+});
+
 test("logout clears only one session auth dir readiness", async () => {
   const root = mkdtempSync(join(tmpdir(), "wa-out-"));
   after(() => rmSync(root, { recursive: true, force: true }));

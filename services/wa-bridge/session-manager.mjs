@@ -263,6 +263,30 @@ export class SessionManager {
     }
   }
 
+  scheduleRestart(recruiterId, delayMs = 5000) {
+    const session = this.sessions.get(recruiterId);
+    if (!session) return;
+    if (session.restartTimer) clearTimeout(session.restartTimer);
+    session.restartTimer = setTimeout(() => {
+      void this.start(recruiterId);
+    }, delayMs);
+  }
+
+  async resolveBaileysVersion() {
+    try {
+      const result = await Promise.race([
+        fetchLatestBaileysVersion(),
+        new Promise((_, reject) => {
+          setTimeout(() => reject(new Error("version_timeout")), 15_000);
+        }),
+      ]);
+      return result?.version;
+    } catch (error) {
+      console.warn("fetchLatestBaileysVersion failed; using Baileys default", error?.message ?? error);
+      return undefined;
+    }
+  }
+
   async start(recruiterId) {
     const session = this.ensure(recruiterId);
     if (session.starting) return;
@@ -283,10 +307,9 @@ export class SessionManager {
         session.socket = created.socket;
       } else {
         const { state, saveCreds } = await useMultiFileAuthState(authDir);
-        const { version } = await fetchLatestBaileysVersion();
+        const version = await this.resolveBaileysVersion();
         if (isStale()) return;
-        session.socket = makeWASocket({
-          version,
+        const socketOpts = {
           auth: state,
           logger: pino({ level: process.env.LOG_LEVEL ?? "warn" }),
           printQRInTerminal: false,
@@ -294,7 +317,9 @@ export class SessionManager {
           markOnlineOnConnect: false,
           connectTimeoutMs: 60_000,
           keepAliveIntervalMs: 25_000,
-        });
+        };
+        if (version) socketOpts.version = version;
+        session.socket = makeWASocket(socketOpts);
         session.socket.ev.on("creds.update", saveCreds);
       }
 
@@ -329,10 +354,7 @@ export class SessionManager {
             session.qr = null;
             this.clearAuth(recruiterId);
           }
-          if (session.restartTimer) clearTimeout(session.restartTimer);
-          session.restartTimer = setTimeout(() => {
-            void this.start(recruiterId);
-          }, code === DisconnectReason.loggedOut ? 1500 : 5000);
+          this.scheduleRestart(recruiterId, code === DisconnectReason.loggedOut ? 1500 : 5000);
         }
       });
 
@@ -361,8 +383,11 @@ export class SessionManager {
         }
       });
     } catch (error) {
-      if (!isStale()) session.starting = false;
-      console.error("start failed", recruiterId, error);
+      if (!isStale()) {
+        session.starting = false;
+        console.error("start failed", recruiterId, error);
+        this.scheduleRestart(recruiterId, 2_000);
+      }
     }
   }
 }

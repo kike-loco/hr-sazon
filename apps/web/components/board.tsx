@@ -608,8 +608,21 @@ export function Board() {
     let stop = false;
     async function checkWa() {
       try {
-        const response = await fetch("/api/wa/status");
-        if (!response.ok || stop) return;
+        const controller = new AbortController();
+        const abortTimer = window.setTimeout(() => controller.abort(), 12_000);
+        const response = await fetch("/api/wa/status", {
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: controller.signal,
+        });
+        window.clearTimeout(abortTimer);
+        if (!response.ok || stop) {
+          if (!stop) {
+            setWaReady(false);
+            setChatOpen(true);
+          }
+          return;
+        }
         const body = (await response.json()) as { ready?: boolean };
         let simulated = false;
         if (ALLOW_WA_SIMULATE) {
@@ -623,7 +636,10 @@ export function Board() {
         setWaReady(ready);
         if (!ready) setChatOpen(true);
       } catch {
-        if (!stop) setWaReady(false);
+        if (!stop) {
+          setWaReady(false);
+          setChatOpen(true);
+        }
       }
     }
     void checkWa();

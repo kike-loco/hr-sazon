@@ -64,3 +64,21 @@ test("waiting qr shows when bridge has no PNG yet and simulate unlocks inbox", a
   await expect(page.locator(".chat-empty")).toBeVisible();
   await expect(page.locator(".driver-popover-hr")).toHaveCount(0);
 });
+
+test("unreachable bridge shows error surface and retry, not infinite generating", async ({ page }) => {
+  await page.route("**/api/wa/status", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ready: false, bridge: false, pairing: "unreachable" }),
+    }),
+  );
+  await page.route("**/api/wa/qr", (route) => route.fulfill({ status: 404, body: "" }));
+
+  await page.request.post("/api/session", { data: { e2e: true } });
+  await page.addInitScript(() => sessionStorage.removeItem("hr-wa-simulated-link"));
+  await page.goto("/candidatos");
+
+  await expect(page.locator("#wa-qr")).toBeVisible();
+  await expect(page.locator('#wa-qr [data-qr-surface="error"]')).toBeVisible();
+  await expect(page.locator('[data-action="retry-wa-bridge"]')).toBeVisible();
+});
