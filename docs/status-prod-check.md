@@ -24,7 +24,7 @@ El registro `hr-sazon` se creó en el DNS de Vercel como si fuera un proyecto Ve
 2. **Caddy en el host** (merge `deploy/hr.caddy`): site `hr-sazon.raggen.ai` → `127.0.0.1:3010`; opcional redirect 301 de `hr.raggen.ai`.
 3. **Env + stack**: `PUBLIC_ORIGIN=https://hr-sazon.raggen.ai`, `docker compose up --build -d` (`name: Sazon-HR`).
 4. **Firebase**: añadir `hr-sazon.raggen.ai` a authorized domains.
-5. **Smoke**: `/login`, `/candidatos`, `/jobs`, `/graph`, `api` health vía app.
+5. **Smoke**: `/login`, `/candidatos`, `/jobs`, `/graph` → Studio, `api` + langgraph `/health`.
 
 ## Mientras tanto
 

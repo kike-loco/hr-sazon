@@ -16,7 +16,7 @@ npm run test:contracts -w @sazon/web
 npm run dev
 ```
 
-El tablero entra con Google (proyecto Firebase `hr-challenge-hr`, marca **HR-Sazón**). El chat está en `/chat`. El grafo congelado de LangGraph está en `/graph`. Invitar añade un teléfono en Sourcing; **Crear candidato** da de alta sin WhatsApp.
+El tablero entra con Google (proyecto Firebase `hr-challenge-hr`, marca **HR-Sazón**). El chat está en `/chat`. `/graph` abre **LangGraph Studio** contra el Agent Server (`LANGGRAPH_PUBLIC_URL`). Invitar añade un teléfono en Sourcing; **Crear candidato** da de alta sin WhatsApp.
 
 En local, el botón de Google habla con el emulador de Auth (solo el puerto 9099). Producción no define esas variables y sigue con el proyecto real:
 
@@ -60,7 +60,7 @@ Prod: `https://hr-sazon.raggen.ai` — ver `docs/deploy.md`.
 
 - Knockouts y el enlace salen de plantillas. Un typo o un mensaje borrado no los toca.
 - El tablero no es anónimo. La ficha del candidato sí, y solo con el token.
-- `/graph` no ejecuta nada. Un POST a `/api/graph` responde 405.
+- `/graph` redirige a LangGraph Studio (`smith.langchain.com/studio?baseUrl=…`). El Agent Server se publica en prod como `/lg`.
 - Colores de status: naranja → amarillo → verde (`hired`); `rejected` rojo; `on_hold` purple.
 
 ## Después

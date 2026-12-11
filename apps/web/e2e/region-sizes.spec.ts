@@ -154,20 +154,6 @@ const regions: Region[] = [
     filled: 'className="ficha"',
   },
   {
-    name: "graph canvas",
-    sizeClass: "langgraph-canvas",
-    files: ["app/graph/page.tsx", "components/langgraph-diagram.tsx"],
-    skeleton: 'className="langgraph-canvas skeleton"',
-    filled: 'className="langgraph-canvas"',
-  },
-  {
-    name: "graph node",
-    sizeClass: "langgraph-node",
-    files: ["app/graph/page.tsx", "components/langgraph-diagram.tsx"],
-    skeleton: "langgraph-node kind-",
-    filled: "langgraph-node kind-",
-  },
-  {
     name: "shell bar",
     sizeClass: "bar",
     files: ["components/shell.tsx"],
@@ -371,9 +357,4 @@ test("capped regions scroll inside the box", async ({ page }) => {
   expect(thread.bubbleMax, "public chat bubble max-height").not.toBe("none");
   expect(["auto", "clip", "scroll"], "public chat bubble overflow").toContain(thread.bubbleOverflow);
 
-  await page.goto("/graph");
-  await expect(page.locator(".langgraph-canvas").first()).toBeVisible();
-  const canvas = await metrics(page, ".langgraph-canvas");
-  expect(canvas.maxHeight, "graph canvas max-height").not.toBe("none");
-  expect(["auto", "clip", "scroll"], "graph canvas overflow").toContain(canvas.overflowY);
 });

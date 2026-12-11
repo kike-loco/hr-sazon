@@ -7,7 +7,7 @@ export default defineConfig({
   use: { baseURL: "http://127.0.0.1:3010" },
   webServer: {
     command: "bash scripts/e2e-web-server.sh",
-    url: "http://127.0.0.1:3010/workflow",
+    url: "http://127.0.0.1:3010/login",
     reuseExistingServer: false,
     env: {
       STORE_PATH: "data/e2e-store.json",
@@ -21,6 +21,8 @@ export default defineConfig({
       WHATSAPP_BRIDGE_TOKEN: "local-wa-bridge",
       E2E_WA_MOCK_PORT: "18088",
       NEXT_PUBLIC_ALLOW_WA_SIMULATE: "1",
+      LANGGRAPH_PUBLIC_URL: "http://127.0.0.1:4111",
+      LANGGRAPH_STUDIO_URL: "https://smith.langchain.com/studio",
     },
   },
 });

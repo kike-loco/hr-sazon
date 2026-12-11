@@ -282,22 +282,7 @@
     "empty": "No prefills yet. Add one above."
   },
   "graph": {
-    "title": "Inbound graph",
-    "lede": "This is the graph LangGraph serializes for inbound messages. It is frozen: it cannot be run or edited from here. Recent runs show below.",
-    "loading": "Loading the graph…",
-    "loadError": "The graph did not load. Reload the page.",
-    "step": "step",
-    "start": "Start",
-    "end": "End",
-    "diagramLabel": "Frozen LangGraph inbound diagram",
-    "runsLabel": "Agent runs",
-    "runsTitle": "Recent runs",
-    "runsEmpty": "No runs yet. Send a message in the candidate chat.",
-    "refresh": "Refresh",
-    "modelUnknown": "model ?",
-    "detailInput": "Input:",
-    "detailOutput": "Output:",
-    "detailPath": "Nodes:"
+    "title": "Graph"
   },
   "notFound": {
     "title": "Not found",

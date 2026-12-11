@@ -10,6 +10,7 @@
   "dependencies": {
     "@langchain/core": "^1.5.4",
     "@langchain/langgraph": "^1.7.8",
+    "@langchain/langgraph-cli": "^1.10.0",
     "@langchain/openai": "^1.8.8",
     "@sazon/screening": "*",
     "zod": "^3.24.2"

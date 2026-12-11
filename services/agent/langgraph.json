@@ -1,0 +1,6 @@
+{
+  "node_version": "22",
+  "graphs": {
+    "inbound": "./src/inbound-graph.ts:inboundMessageGraph"
+  }
+}

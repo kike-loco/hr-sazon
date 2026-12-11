@@ -16,6 +16,8 @@ services:
       MASTRA_URL: http://langgraph:4111
       PYTHON_API_URL: http://api:8020
       WHATSAPP_BRIDGE_URL: http://wa:8080
+      LANGGRAPH_PUBLIC_URL: https://hr-sazon.raggen.ai/lg
+      LANGGRAPH_STUDIO_URL: https://smith.langchain.com/studio
     depends_on:
       dgraph-acl-init:
         condition: service_completed_successfully

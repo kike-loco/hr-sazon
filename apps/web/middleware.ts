@@ -13,7 +13,6 @@ export async function middleware(request: NextRequest) {
     || path.startsWith("/api/perfil")
     || path.startsWith("/api/wa/inbound")
     || path.startsWith("/api/session")
-    || path.startsWith("/api/graph")
   ) {
     return NextResponse.next();
   }

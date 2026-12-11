@@ -15,16 +15,10 @@ async function login(page: Page) {
   await expect(page.locator('[data-page-title="candidates"]')).toBeVisible();
 }
 
-test("frozen inbound graph refuses writes", async ({ page, request }) => {
+test("graph nav enters LangGraph Studio", async ({ page }) => {
   await login(page);
-  await page.goto("/graph");
-  await expect(page.getByText("ingest")).toBeVisible();
-  await expect(page.getByText("route_complexity")).toBeVisible();
-  await expect(page.getByText("llm_fast")).toBeVisible();
-  await expect(page.getByText("finalize")).toBeVisible();
-  await expect(page.getByRole("button", { name: /correr|ejecutar|run/i })).toHaveCount(0);
-  const response = await request.post("/api/graph");
-  expect([404, 405]).toContain(response.status());
+  await page.goto("/graph", { waitUntil: "commit" });
+  await expect(page).toHaveURL(/smith\.langchain\.com\/studio/);
 });
 
 test("chat qualifies, drag moves the card, and a bad token stays shut", async ({ page }) => {

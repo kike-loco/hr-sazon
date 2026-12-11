@@ -4,19 +4,16 @@
   "version": "0.1.0",
   "scripts": {
     "dev": "next dev -p 3010",
-    "prebuild": "node --experimental-strip-types ../../services/agent/src/export-graph.ts",
     "build": "next build",
     "start": "next start -p 3010",
     "test:contracts": "node --experimental-strip-types --test test/api-contract.test.ts test/jobs.test.ts test/bridge.test.ts"
   },
   "dependencies": {
-    "@dagrejs/dagre": "^1.1.8",
     "@dicebear/core": "^9.4.2",
     "@dicebear/lorelei": "^9.4.2",
     "@radix-ui/react-slot": "^1.5.3",
     "@radix-ui/react-tooltip": "^1.4.4",
     "@sazon/screening": "*",
-    "@xyflow/react": "^12.12.1",
     "animejs": "^4.2.2",
     "canvas-confetti": "^1.9.4",
     "class-variance-authority": "^0.7.1",

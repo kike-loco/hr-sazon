@@ -1,16 +1,30 @@
-import { createServer } from "node:http";
+import { spawn, type ChildProcess } from "node:child_process";
+import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import { runTurn, type Candidate, type Cadence, type TurnTrace } from "@sazon/screening";
-import { createRunId, getRun, listRuns } from "./runs.ts";
-import { inboundGraphSchema, runInboundMessage } from "./inbound-graph.ts";
+import { createRunId } from "./runs.ts";
+import { runInboundMessage } from "./inbound-graph.ts";
 
 const port = Number(process.env.PORT ?? 4111);
+const apiPort = Number(process.env.LANGGRAPH_API_PORT ?? 2024);
+const agentDir = dirname(fileURLToPath(import.meta.url));
+const packageRoot = join(agentDir, "..");
+const require = createRequire(import.meta.url);
+const cliRoot = dirname(require.resolve("@langchain/langgraph-cli/package.json"));
 
-function json(res: import("node:http").ServerResponse, status: number, body: unknown) {
+const STUDIO_ORIGINS = new Set([
+  "https://smith.langchain.com",
+  "https://eu.smith.langchain.com",
+]);
+
+function json(res: ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
 }
 
-async function readJson<T>(req: import("node:http").IncomingMessage): Promise<T> {
+async function readJson<T>(req: IncomingMessage): Promise<T> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as T;
@@ -46,33 +60,119 @@ function cadenceFromReply(text: string): Cadence {
   };
 }
 
+function applyCors(req: IncomingMessage, res: ServerResponse) {
+  const origin = req.headers.origin;
+  if (origin && STUDIO_ORIGINS.has(origin)) {
+    res.setHeader("access-control-allow-origin", origin);
+    res.setHeader("access-control-allow-credentials", "true");
+    res.setHeader("vary", "origin");
+  } else if (!origin) {
+    res.setHeader("access-control-allow-origin", "*");
+  }
+  res.setHeader("access-control-allow-methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+  res.setHeader(
+    "access-control-allow-headers",
+    req.headers["access-control-request-headers"] || "content-type,authorization,x-api-key",
+  );
+}
+
+function proxyToAgentApi(req: IncomingMessage, res: ServerResponse) {
+  const headers = { ...req.headers, host: `127.0.0.1:${apiPort}` };
+  const upstream = httpRequest(
+    {
+      hostname: "127.0.0.1",
+      port: apiPort,
+      path: req.url,
+      method: req.method,
+      headers,
+    },
+    (up) => {
+      const outHeaders = { ...up.headers };
+      const origin = req.headers.origin;
+      if (origin && STUDIO_ORIGINS.has(origin)) {
+        outHeaders["access-control-allow-origin"] = origin;
+        outHeaders["access-control-allow-credentials"] = "true";
+        outHeaders.vary = "origin";
+      }
+      res.writeHead(up.statusCode ?? 502, outHeaders);
+      up.pipe(res);
+    },
+  );
+  upstream.on("error", () => {
+    if (!res.headersSent) json(res, 502, { error: "agent_api_unreachable" });
+    else res.end();
+  });
+  req.pipe(upstream);
+}
+
+function startAgentApi(): ChildProcess {
+  const bin = join(cliRoot, "dist/cli/cli.mjs");
+  const child = spawn(
+    process.execPath,
+    [
+      bin,
+      "dev",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      String(apiPort),
+      "--no-browser",
+      "--no-reload",
+      "--config",
+      join(packageRoot, "langgraph.json"),
+    ],
+    {
+      cwd: packageRoot,
+      env: {
+        ...process.env,
+        LANGSMITH_TRACING: process.env.LANGSMITH_TRACING ?? "false",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  child.stdout?.on("data", (chunk: Buffer) => {
+    process.stdout.write(chunk);
+  });
+  child.stderr?.on("data", (chunk: Buffer) => {
+    process.stderr.write(chunk);
+  });
+  child.on("exit", (code, signal) => {
+    console.error(JSON.stringify({ type: "langgraph.api.exit", code, signal }));
+    process.exit(code && code !== 0 ? code : 1);
+  });
+  return child;
+}
+
+async function waitForAgentApi(timeoutMs = 60_000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${apiPort}/ok`);
+      if (response.ok) return;
+    } catch {
+      /* retry */
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`langgraph api did not become ready on :${apiPort}`);
+}
+
+const apiChild = startAgentApi();
+
+await waitForAgentApi();
+
 createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`);
+  applyCors(req, res);
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
 
   if (req.method === "GET" && url.pathname === "/health") {
-    json(res, 200, { ok: true, engine: "langgraph" });
-    return;
-  }
-
-  if (req.method === "GET" && url.pathname === "/graph") {
-    json(res, 200, inboundGraphSchema());
-    return;
-  }
-
-  if (req.method === "GET" && url.pathname === "/runs") {
-    const limit = Number(url.searchParams.get("limit") ?? 40);
-    json(res, 200, { runs: listRuns(Number.isFinite(limit) ? limit : 40) });
-    return;
-  }
-
-  if (req.method === "GET" && url.pathname.startsWith("/runs/")) {
-    const id = decodeURIComponent(url.pathname.slice("/runs/".length));
-    const run = getRun(id);
-    if (!run) {
-      json(res, 404, { error: "missing" });
-      return;
-    }
-    json(res, 200, { run });
+    json(res, 200, { ok: true, engine: "langgraph", api: apiPort });
     return;
   }
 
@@ -169,8 +269,19 @@ createServer(async (req, res) => {
     return;
   }
 
-  res.writeHead(404);
-  res.end();
+  proxyToAgentApi(req, res);
 }).listen(port, "0.0.0.0", () => {
-  console.info(JSON.stringify({ type: "langgraph.listen", port }));
+  console.info(JSON.stringify({
+    type: "langgraph.listen",
+    port,
+    apiPort,
+    pid: apiChild.pid,
+  }));
 });
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, () => {
+    apiChild.kill("SIGTERM");
+    process.exit(0);
+  });
+}

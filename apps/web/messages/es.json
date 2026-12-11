@@ -282,22 +282,7 @@
     "empty": "Aún no hay prefills. Añade uno arriba."
   },
   "graph": {
-    "title": "Grafo inbound",
-    "lede": "Este es el grafo que serializa LangGraph para mensajes entrantes. Está congelado: no se lanza ni se edita desde aquí. Los runs recientes aparecen abajo.",
-    "loading": "Cargando el grafo…",
-    "loadError": "El grafo no cargó. Recarga la página.",
-    "step": "paso",
-    "start": "Inicio",
-    "end": "Fin",
-    "diagramLabel": "Diagrama congelado del grafo LangGraph inbound",
-    "runsLabel": "Runs del agente",
-    "runsTitle": "Runs recientes",
-    "runsEmpty": "Aún no hay runs. Envía un mensaje en el chat del candidato.",
-    "refresh": "Actualizar",
-    "modelUnknown": "modelo ?",
-    "detailInput": "Input:",
-    "detailOutput": "Output:",
-    "detailPath": "Nodos:"
+    "title": "Graph"
   },
   "notFound": {
     "title": "No encontrado",

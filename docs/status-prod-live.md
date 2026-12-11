@@ -13,9 +13,9 @@ Fecha: 2026-12-09
 | Firebase authorized domain | `hr-sazon.raggen.ai` añadido |
 | `/login` | 200 + brand **HR-Sazón** |
 | Rutas app | `/` `/candidatos` `/jobs` `/prefills` `/settings` → 307 auth |
-| `/graph` | 200 |
+| `/graph` | 307 → LangGraph Studio |
 | `/api/session` | 401 sin cookie |
-| `/api/graph` | 200 inbound LangGraph (frozen) |
+| `/lg` (Agent Server) | 200 via Caddy |
 | `/icon.svg` `/perfil` | 200 |
 
 ## Notas
