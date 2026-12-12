@@ -192,15 +192,23 @@ ${img}
 }
 
 export function createInboundHook(inboundUrl, token) {
-  return async (recruiterId, from, text) => {
+  return async (recruiterId, from, text, audio = null) => {
     if (!inboundUrl) return {};
+    const payload = { recruiterId, from, text: text ?? "" };
+    if (audio?.base64 && audio?.mime) {
+      payload.audio = {
+        base64: audio.base64,
+        mime: audio.mime,
+        ...(audio.seconds != null ? { seconds: audio.seconds } : {}),
+      };
+    }
     const response = await fetch(inboundUrl, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify({ recruiterId, from, text }),
+      body: JSON.stringify(payload),
     });
     if (!response.ok) return {};
     return (await response.json()) ?? {};

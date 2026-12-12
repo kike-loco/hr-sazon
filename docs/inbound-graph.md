@@ -26,3 +26,14 @@ flowchart TB
 ```
 
 Probed Studio nodes (29): `ingest` … `finalize` including confirm_*, humanize_smart, ai_scan, cadence_plan, wa_presence_send.
+
+## Voice notes (STT + confirm_audio)
+
+WhatsApp PTT is handled **before** the graph:
+
+1. Bridge downloads `audioMessage` → POST `/api/wa/inbound` with `audio.base64`.
+2. Web transcribes (`WHISPER_BIN` local or `WHISPER_HTTP_URL` in prod).
+3. Candidate gets `te escuché así: «…». ¿está bien?` while `pendingAudioTranscript` is set.
+4. Affirmation → screening `/turn` with the transcript; denial → ask to type; correction text → screen that text.
+
+Env: `WHISPER_HTTP_URL`, `WHISPER_API_KEY`, `WHISPER_LANGUAGE=es`, `WHISPER_FORCE_HTTP=1` (prod).

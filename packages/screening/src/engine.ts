@@ -221,6 +221,9 @@ export type Candidate = {
   manualReason?: string;
   /** Last job.requiredFields snapshot acknowledged after a successful turn. */
   seenRequiredFields?: string[];
+  /** STT transcript awaiting candidate confirmation before screening extract. */
+  pendingAudioTranscript?: string;
+  pendingAudioAt?: string;
   createdAt: string;
   updatedAt: string;
 };

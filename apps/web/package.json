@@ -6,7 +6,7 @@
     "dev": "next dev -p 3010",
     "build": "next build",
     "start": "next start -p 3010",
-    "test:contracts": "node --experimental-strip-types --test test/api-contract.test.ts test/jobs.test.ts test/bridge.test.ts"
+    "test:contracts": "node --experimental-strip-types --test test/api-contract.test.ts test/jobs.test.ts test/bridge.test.ts test/audio-confirm.test.ts"
   },
   "dependencies": {
     "@dicebear/core": "^9.4.2",

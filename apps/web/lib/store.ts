@@ -15,6 +15,12 @@ import {
   type Status,
 } from "@sazon/screening";
 import { ORGANIZATION_ID } from "./auth";
+import {
+  audioConfirmReply,
+  audioDeniedReply,
+  isAudioAffirmation,
+  isAudioDenial,
+} from "./audio-confirm";
 import { bridgeSend, bridgeSendWithCadence } from "./bridge";
 import { buildDemoCandidates } from "./demo-candidates";
 import { dgraphConfigured, dgraphFetch } from "./dgraph";
@@ -22,6 +28,11 @@ import { isJobAssignable, type Job } from "./jobs";
 import { getJob } from "./jobs-store";
 import { isLikelyWaLid, normalizePhone, phonesMatch } from "./phone";
 import { statusRequiresJob } from "./status";
+import {
+  sttFailReply,
+  transcribeInboundAudio,
+  type InboundAudioPayload,
+} from "./transcribe-audio";
 
 export type Owner = { recruiterId: string; organizationId: string; invitedBy?: InvitedBy };
 
@@ -480,77 +491,19 @@ export async function speak(id: string | undefined, text: string, channel: "web"
   return next;
 }
 
-/**
- * Inbound WhatsApp from a candidate: store the user message, run inbound graph,
- * and auto-reply with think/type cadence + composing presence.
- */
-export async function receiveWhatsAppMessage(
-  phone: string,
-  text: string,
-  owner: Owner,
+async function deliverWaReply(
+  candidate: Candidate,
+  reply: string,
+  cadence?: { thinkMs: number; typeMs: number; text: string },
 ): Promise<Candidate> {
-  const body = text.trim();
-  if (isLikelyWaLid(phone)) {
-    throw new Error("phone");
-  }
-  const normalized = phone.trim() ? normalizePhone(phone) : "";
-  if (!normalized) {
-    throw new Error("phone");
-  }
-  const all = await readAll();
-  const existing = all.find((item) => phonesMatch(item.phone, normalized));
-  const candidate = existing ?? (await createCandidate("whatsapp", normalized, owner));
-  claim(candidate, owner);
-  candidate.channel = "whatsapp";
-  candidate.phone = normalized;
-  if (body) {
-    candidate.messages.push({
-      role: "user",
-      body,
-      at: new Date().toISOString(),
-    });
-  }
-  candidate.updatedAt = new Date().toISOString();
-  await save(candidate);
-  // Drop accidental LID ghost cards for this recruiter (e.g. +508… from @lid).
-  const ghostIds = all
-    .filter((item) => item.recruiterId === owner.recruiterId && isLikelyWaLid(item.phone))
-    .map((item) => item.id);
-  if (ghostIds.length) await deleteCandidatesById(ghostIds);
-
-  if (!body) return candidate;
-  let turn: AgentTurnResult;
-  try {
-    turn = await throughAgent(candidate, body, { channel: "whatsapp" });
-  } catch (error) {
-    console.error(JSON.stringify({
-      type: "wa.inbound_agent_fatal",
-      candidateId: candidate.id,
-      error: error instanceof Error ? error.message : String(error),
-    }));
-    turn = localAgentTurn(candidate, body);
-  }
-
-  let next = turn.candidate;
-  const reply = (turn.reply ?? turn.cadence?.text ?? "").trim();
-  if (!reply) {
-    console.error(JSON.stringify({
-      type: "wa.inbound_empty_reply",
-      candidateId: candidate.id,
-      confirmStage: turn.confirmStage,
-    }));
-    await save(next);
-    return next;
-  }
-
+  const text = reply.trim();
+  if (!text) return candidate;
+  let next = candidate;
   if (next.phone && next.recruiterId) {
-    // On recovery/fallback, keep cadence short so the candidate still gets an answer.
-    const cadence = turn.confirmStage === "fallback"
-      ? { thinkMs: 1_200, typeMs: 900, text: reply }
-      : (turn.cadence ?? { thinkMs: 2_000, typeMs: 1_200, text: reply });
+    const plan = cadence ?? { thinkMs: 1_500, typeMs: 900, text };
     let sent = false;
     try {
-      sent = await bridgeSendWithCadence(next.recruiterId, next.phone, reply, cadence);
+      sent = await bridgeSendWithCadence(next.recruiterId, next.phone, text, plan);
     } catch (error) {
       console.error(JSON.stringify({
         type: "wa.inbound_send_failed",
@@ -558,7 +511,7 @@ export async function receiveWhatsAppMessage(
         error: error instanceof Error ? error.message : String(error),
       }));
       try {
-        sent = await bridgeSend(next.recruiterId, next.phone, reply);
+        sent = await bridgeSend(next.recruiterId, next.phone, text);
       } catch (retryError) {
         console.error(JSON.stringify({
           type: "wa.inbound_send_retry_failed",
@@ -570,24 +523,177 @@ export async function receiveWhatsAppMessage(
     const now = new Date().toISOString();
     if (sent) {
       const last = next.messages[next.messages.length - 1];
-      const already = last?.role === "assistant" && last.body.trim() === reply;
+      const already = last?.role === "assistant" && last.body.trim() === text;
       if (!already) {
         next = {
           ...next,
-          messages: [...next.messages, { role: "assistant", body: reply, at: now }],
+          messages: [...next.messages, { role: "assistant", body: text, at: now }],
           updatedAt: now,
         };
       }
     } else {
       next = {
         ...next,
-        waOutbox: [...(next.waOutbox ?? []), reply],
+        waOutbox: [...(next.waOutbox ?? []), text],
         updatedAt: now,
       };
     }
   }
   await save(next);
   return next;
+}
+
+async function runScreeningTurn(candidate: Candidate, body: string): Promise<Candidate> {
+  let turn: AgentTurnResult;
+  try {
+    turn = await throughAgent(candidate, body, { channel: "whatsapp" });
+  } catch (error) {
+    console.error(JSON.stringify({
+      type: "wa.inbound_agent_fatal",
+      candidateId: candidate.id,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    turn = localAgentTurn(candidate, body);
+  }
+  let next = turn.candidate;
+  const reply = (turn.reply ?? turn.cadence?.text ?? "").trim();
+  if (!reply) {
+    console.error(JSON.stringify({
+      type: "wa.inbound_empty_reply",
+      candidateId: candidate.id,
+      confirmStage: turn.confirmStage,
+    }));
+    await save(next);
+    return next;
+  }
+  const cadence = turn.confirmStage === "fallback"
+    ? { thinkMs: 1_200, typeMs: 900, text: reply }
+    : (turn.cadence ?? { thinkMs: 2_000, typeMs: 1_200, text: reply });
+  return deliverWaReply(next, reply, cadence);
+}
+
+export type ReceiveWhatsAppOptions = {
+  audio?: InboundAudioPayload | null;
+};
+
+/**
+ * Inbound WhatsApp: text and/or voice note. Audio is transcribed then gated by
+ * confirm_audio (pendingAudioTranscript) before the screening graph runs.
+ */
+export async function receiveWhatsAppMessage(
+  phone: string,
+  text: string,
+  owner: Owner,
+  options?: ReceiveWhatsAppOptions,
+): Promise<Candidate> {
+  let body = text.trim();
+  const audio = options?.audio ?? null;
+  if (isLikelyWaLid(phone)) {
+    throw new Error("phone");
+  }
+  const normalized = phone.trim() ? normalizePhone(phone) : "";
+  if (!normalized) {
+    throw new Error("phone");
+  }
+  const all = await readAll();
+  const existing = all.find((item) => phonesMatch(item.phone, normalized));
+  let candidate = existing ?? (await createCandidate("whatsapp", normalized, owner));
+  claim(candidate, owner);
+  candidate.channel = "whatsapp";
+  candidate.phone = normalized;
+
+  // Drop accidental LID ghost cards for this recruiter (e.g. +508… from @lid).
+  const ghostIds = all
+    .filter((item) => item.recruiterId === owner.recruiterId && isLikelyWaLid(item.phone))
+    .map((item) => item.id);
+  if (ghostIds.length) await deleteCandidatesById(ghostIds);
+
+  // --- New audio note: STT → confirm gate (no screening yet) ---
+  if (audio?.base64) {
+    const stt = await transcribeInboundAudio(audio);
+    const now = new Date().toISOString();
+    if (!stt.ok) {
+      console.error(JSON.stringify({
+        type: "wa.stt_failed",
+        candidateId: candidate.id,
+        error: stt.error,
+      }));
+      candidate.messages.push({ role: "user", body: "[audio]", at: now });
+      delete candidate.pendingAudioTranscript;
+      delete candidate.pendingAudioAt;
+      candidate.updatedAt = now;
+      await save(candidate);
+      return deliverWaReply(candidate, sttFailReply(), {
+        thinkMs: 1_200,
+        typeMs: 900,
+        text: sttFailReply(),
+      });
+    }
+    candidate.pendingAudioTranscript = stt.text;
+    candidate.pendingAudioAt = now;
+    candidate.messages.push({
+      role: "user",
+      body: `[audio] ${stt.text}`,
+      at: now,
+    });
+    candidate.updatedAt = now;
+    await save(candidate);
+    const confirm = audioConfirmReply(stt.text);
+    return deliverWaReply(candidate, confirm, {
+      thinkMs: 1_500,
+      typeMs: Math.min(4_000, 800 + confirm.length * 20),
+      text: confirm,
+    });
+  }
+
+  if (!body) {
+    candidate.updatedAt = new Date().toISOString();
+    await save(candidate);
+    return candidate;
+  }
+
+  // --- Pending audio confirmation handling ---
+  const pending = candidate.pendingAudioTranscript?.trim();
+  if (pending) {
+    const now = new Date().toISOString();
+    if (isAudioAffirmation(body)) {
+      candidate.messages.push({ role: "user", body, at: now });
+      delete candidate.pendingAudioTranscript;
+      delete candidate.pendingAudioAt;
+      candidate.updatedAt = now;
+      await save(candidate);
+      // Apply the confirmed transcript to screening (not the bare "sí").
+      candidate.messages.push({
+        role: "user",
+        body: pending,
+        at: new Date().toISOString(),
+      });
+      candidate.updatedAt = new Date().toISOString();
+      await save(candidate);
+      return runScreeningTurn(candidate, pending);
+    }
+    if (isAudioDenial(body)) {
+      candidate.messages.push({ role: "user", body, at: now });
+      delete candidate.pendingAudioTranscript;
+      delete candidate.pendingAudioAt;
+      candidate.updatedAt = now;
+      await save(candidate);
+      const deny = audioDeniedReply();
+      return deliverWaReply(candidate, deny, { thinkMs: 1_200, typeMs: 900, text: deny });
+    }
+    // Written correction: drop pending and screen the new text.
+    delete candidate.pendingAudioTranscript;
+    delete candidate.pendingAudioAt;
+  }
+
+  candidate.messages.push({
+    role: "user",
+    body,
+    at: new Date().toISOString(),
+  });
+  candidate.updatedAt = new Date().toISOString();
+  await save(candidate);
+  return runScreeningTurn(candidate, body);
 }
 
 export type MoveCandidateResult =

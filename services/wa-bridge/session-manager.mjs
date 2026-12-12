@@ -1,6 +1,11 @@
 import { mkdirSync, existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import makeWASocket, { DisconnectReason, fetchLatestBaileysVersion, useMultiFileAuthState } from "@whiskeysockets/baileys";
+import makeWASocket, {
+  DisconnectReason,
+  downloadMediaMessage,
+  fetchLatestBaileysVersion,
+  useMultiFileAuthState,
+} from "@whiskeysockets/baileys";
 import pino from "pino";
 import QRCode from "qrcode";
 import { normalizeDigits, toJid } from "./normalize-phone.mjs";
@@ -22,8 +27,9 @@ export function isAuthCorruptionError(error) {
 }
 
 /**
+ * @typedef {{ base64: string, mime: string, seconds?: number }} InboundAudio
  * @typedef {object} SessionHooks
- * @property {(recruiterId: string, from: string, text: string) => Promise<{ reply?: string, revoke?: string }>} [onInbound]
+ * @property {(recruiterId: string, from: string, text: string, audio?: InboundAudio|null) => Promise<{ reply?: string, revoke?: string }>} [onInbound]
  * @property {(opts: { authDir: string, recruiterId: string }) => Promise<{ socket: any, version?: number[] }>} [createSocket]
  */
 
@@ -322,6 +328,49 @@ export class SessionManager {
     return { ok: true, state: presenceState };
   }
 
+  /**
+   * Download a WA voice note / audio attachment for inbound STT.
+   * @param {any} session
+   * @param {any} message
+   * @param {any} audioMsg
+   * @returns {Promise<InboundAudio>}
+   */
+  async downloadInboundAudio(session, message, audioMsg) {
+    if (!session.socket) {
+      const error = new Error("not_ready");
+      error.code = "not_ready";
+      throw error;
+    }
+    const buffer = await downloadMediaMessage(
+      message,
+      "buffer",
+      {},
+      {
+        logger: pino({ level: "silent" }),
+        reuploadRequest: session.socket.updateMediaMessage?.bind(session.socket),
+      },
+    );
+    const bytes = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer ?? []);
+    if (!bytes.length) {
+      const error = new Error("empty_audio");
+      error.code = "empty_audio";
+      throw error;
+    }
+    // Cap ~2.5MB raw to keep inbound JSON sane.
+    if (bytes.length > 2_500_000) {
+      const error = new Error("audio_too_large");
+      error.code = "audio_too_large";
+      throw error;
+    }
+    const mime = String(audioMsg.mimetype || "audio/ogg; codecs=opus");
+    const seconds = Number(audioMsg.seconds);
+    return {
+      base64: bytes.toString("base64"),
+      mime,
+      ...(Number.isFinite(seconds) && seconds > 0 ? { seconds } : {}),
+    };
+  }
+
   async send(recruiterId, to, text) {
     const session = this.ensure(recruiterId);
     if (!session.ready || !session.socket) {
@@ -498,20 +547,30 @@ export class SessionManager {
         for (const message of event.messages) {
           const text = message.message?.conversation || message.message?.extendedTextMessage?.text;
           const phone = this.resolveInboundPhone(session, message);
-          this.remember(session, phone ? `${phone}@s.whatsapp.net` : message.key.remoteJid, text, message.key.fromMe, message.pushName);
+          const label = text || (message.message?.audioMessage ? "[audio]" : "");
+          this.remember(session, phone ? `${phone}@s.whatsapp.net` : message.key.remoteJid, label, message.key.fromMe, message.pushName);
         }
         if (event.type !== "notify" || !this.hooks.onInbound) return;
         for (const message of event.messages) {
           if (message.key.fromMe) continue;
-          const text = message.message?.conversation || message.message?.extendedTextMessage?.text;
+          const text = message.message?.conversation || message.message?.extendedTextMessage?.text || "";
           const from = this.resolveInboundPhone(session, message);
-          if (!text || !from) {
-            if (text) console.warn("inbound skipped (no phone for LID)", recruiterId, message.key?.remoteJid);
+          if (!from) {
+            console.warn("inbound skipped (no phone for LID)", recruiterId, message.key?.remoteJid);
             continue;
           }
+          let audio = null;
+          const audioMsg = message.message?.audioMessage;
+          if (audioMsg) {
+            try {
+              audio = await this.downloadInboundAudio(session, message, audioMsg);
+            } catch (error) {
+              console.error("audio download failed", recruiterId, error?.message ?? error);
+            }
+          }
+          if (!String(text).trim() && !audio) continue;
           try {
-            // Record only — never auto-reply on WhatsApp (recruiters write manually).
-            await this.hooks.onInbound(recruiterId, from, String(text));
+            await this.hooks.onInbound(recruiterId, from, String(text), audio);
           } catch (error) {
             console.error("inbound failed", recruiterId, error);
           }

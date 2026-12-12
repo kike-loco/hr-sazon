@@ -126,6 +126,32 @@ test("sessions are isolated for QR and send", async () => {
   assert.equal(inbound[1].from, "5215546900690");
 });
 
+test("createInboundHook posts audio payload when present", async () => {
+  const { createInboundHook } = await import("../server.mjs");
+  /** @type {any} */
+  let posted = null;
+  const original = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    posted = JSON.parse(String(init?.body ?? "{}"));
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+  try {
+    const hook = createInboundHook("http://web/api/wa/inbound", "tok");
+    await hook("rec1", "5215512345678", "", {
+      base64: Buffer.from("ogg").toString("base64"),
+      mime: "audio/ogg; codecs=opus",
+      seconds: 3,
+    });
+    assert.equal(posted.recruiterId, "rec1");
+    assert.equal(posted.from, "5215512345678");
+    assert.equal(posted.text, "");
+    assert.equal(posted.audio.mime.includes("ogg"), true);
+    assert.equal(posted.audio.seconds, 3);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("HTTP requires bearer and scopes by session id", async () => {
   const root = mkdtempSync(join(tmpdir(), "wa-http-"));
   after(() => rmSync(root, { recursive: true, force: true }));
