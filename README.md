@@ -60,7 +60,9 @@ Prod: `https://hr-sazon.raggen.ai` — ver `docs/deploy.md`.
 
 - Knockouts y el enlace salen de plantillas. Un typo o un mensaje borrado no los toca.
 - El tablero no es anónimo. La ficha del candidato sí, y solo con el token.
-- `/graph` redirige a LangGraph Studio (`smith.langchain.com/studio?baseUrl=…`). El Agent Server se publica en prod como `/lg`.
+- `/graph` redirige a **https** `smith.langchain.com/studio/?baseUrl=https://hr-sazon.raggen.ai/lg` (no uses `http://`).
+- Primera conexión en Studio: *Configure connection* → *Advanced Settings* → permitir el dominio `hr-sazon.raggen.ai`.
+- Opcional: `LANGSMITH_API_KEY` en el `.env` del host (compose → `langgraph`) para el historial de runs de LangSmith.
 - Colores de status: naranja → amarillo → verde (`hired`); `rejected` rojo; `on_hold` purple.
 
 ## Después

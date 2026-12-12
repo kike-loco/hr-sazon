@@ -19,8 +19,28 @@ const STUDIO_ORIGINS = new Set([
   "https://eu.smith.langchain.com",
 ]);
 
-function json(res: ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, { "content-type": "application/json" });
+function corsHeaders(req: IncomingMessage): Record<string, string> {
+  const origin = req.headers.origin;
+  const headers: Record<string, string> = {
+    "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+    "access-control-allow-headers":
+      req.headers["access-control-request-headers"] || "content-type,authorization,x-api-key",
+  };
+  if (origin && STUDIO_ORIGINS.has(origin)) {
+    headers["access-control-allow-origin"] = origin;
+    headers["access-control-allow-credentials"] = "true";
+    headers.vary = "origin";
+  } else if (!origin) {
+    headers["access-control-allow-origin"] = "*";
+  }
+  return headers;
+}
+
+function json(res: ServerResponse, status: number, body: unknown, req?: IncomingMessage) {
+  res.writeHead(status, {
+    "content-type": "application/json",
+    ...(req ? corsHeaders(req) : {}),
+  });
   res.end(JSON.stringify(body));
 }
 
@@ -60,20 +80,13 @@ function cadenceFromReply(text: string): Cadence {
   };
 }
 
-function applyCors(req: IncomingMessage, res: ServerResponse) {
-  const origin = req.headers.origin;
-  if (origin && STUDIO_ORIGINS.has(origin)) {
-    res.setHeader("access-control-allow-origin", origin);
-    res.setHeader("access-control-allow-credentials", "true");
-    res.setHeader("vary", "origin");
-  } else if (!origin) {
-    res.setHeader("access-control-allow-origin", "*");
+function stripCors(headers: IncomingMessage["headers"]): Record<string, string | string[] | undefined> {
+  const out: Record<string, string | string[] | undefined> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase().startsWith("access-control-")) continue;
+    out[key] = value;
   }
-  res.setHeader("access-control-allow-methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-  res.setHeader(
-    "access-control-allow-headers",
-    req.headers["access-control-request-headers"] || "content-type,authorization,x-api-key",
-  );
+  return out;
 }
 
 function proxyToAgentApi(req: IncomingMessage, res: ServerResponse) {
@@ -87,19 +100,16 @@ function proxyToAgentApi(req: IncomingMessage, res: ServerResponse) {
       headers,
     },
     (up) => {
-      const outHeaders = { ...up.headers };
-      const origin = req.headers.origin;
-      if (origin && STUDIO_ORIGINS.has(origin)) {
-        outHeaders["access-control-allow-origin"] = origin;
-        outHeaders["access-control-allow-credentials"] = "true";
-        outHeaders.vary = "origin";
-      }
+      const outHeaders = {
+        ...stripCors(up.headers),
+        ...corsHeaders(req),
+      };
       res.writeHead(up.statusCode ?? 502, outHeaders);
       up.pipe(res);
     },
   );
   upstream.on("error", () => {
-    if (!res.headersSent) json(res, 502, { error: "agent_api_unreachable" });
+    if (!res.headersSent) json(res, 502, { error: "agent_api_unreachable" }, req);
     else res.end();
   });
   req.pipe(upstream);
@@ -125,7 +135,11 @@ function startAgentApi(): ChildProcess {
       cwd: packageRoot,
       env: {
         ...process.env,
-        LANGSMITH_TRACING: process.env.LANGSMITH_TRACING ?? "false",
+        // Prefer explicit tracing; default on when a LangSmith key is present.
+        LANGSMITH_TRACING:
+          process.env.LANGSMITH_TRACING
+          ?? (process.env.LANGSMITH_API_KEY || process.env.LANGCHAIN_API_KEY ? "true" : "false"),
+        LANGSMITH_API_KEY: process.env.LANGSMITH_API_KEY || process.env.LANGCHAIN_API_KEY || "",
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -163,16 +177,15 @@ await waitForAgentApi();
 
 createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`);
-  applyCors(req, res);
 
   if (req.method === "OPTIONS") {
-    res.writeHead(204);
+    res.writeHead(204, corsHeaders(req));
     res.end();
     return;
   }
 
   if (req.method === "GET" && url.pathname === "/health") {
-    json(res, 200, { ok: true, engine: "langgraph", api: apiPort });
+    json(res, 200, { ok: true, engine: "langgraph", api: apiPort }, req);
     return;
   }
 
@@ -230,7 +243,7 @@ createServer(async (req, res) => {
           runId,
           reply: reply || undefined,
           graphError,
-        });
+        }, req);
         return;
       }
 
@@ -250,7 +263,7 @@ createServer(async (req, res) => {
           },
           runId,
           graphError,
-        });
+        }, req);
         return;
       }
 
@@ -262,9 +275,9 @@ createServer(async (req, res) => {
         trace,
         runId,
         reply,
-      });
+      }, req);
     } catch {
-      json(res, 400, { error: "bad_request" });
+      json(res, 400, { error: "bad_request" }, req);
     }
     return;
   }

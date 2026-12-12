@@ -1,12 +1,8 @@
 hr-sazon.raggen.ai {
+	# CORS is set once by the Agent Server — do not duplicate ACAO here (browsers reject duplicates).
 	handle /lg* {
 		uri strip_prefix /lg
 		reverse_proxy 127.0.0.1:4113
-		header Access-Control-Allow-Origin https://smith.langchain.com
-		header Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-		header Access-Control-Allow-Headers *
-		header Access-Control-Allow-Credentials true
-		header Vary Origin
 	}
 
 	handle {
