@@ -4,9 +4,11 @@ import {
   extractPatch,
   fieldLabelEs,
   missingRequired,
+  needsReGreet,
   normalizeRequiredFields,
   requiredFieldsDelta,
   splitFullName,
+  withReGreetPrefix,
   type Cadence,
   type Profile,
   type ScreeningFieldId,
@@ -61,6 +63,7 @@ const InboundAnnotation = Annotation.Root({
   humanizeRetries: Annotation<number>,
   aiScore: Annotation<number | undefined>,
   guardBlocked: Annotation<boolean | undefined>,
+  reGreet: Annotation<boolean | undefined>,
   cadence: Annotation<Cadence | undefined>,
   seenRequiredFieldsNext: Annotation<string[] | undefined>,
   model: Annotation<string | undefined>,
@@ -194,12 +197,15 @@ async function loadJobReqsNode(state: S) {
 }
 
 async function mergeContextNode(state: S) {
-  appendNode(state.runId, "merge_context", "ok");
+  const messages = state.messages ?? [];
+  const reGreet = needsReGreet(messages);
+  appendNode(state.runId, "merge_context", reGreet ? "re_greet" : "ok");
   return {
     profile: state.profile ?? { attempts: {} },
-    messages: state.messages ?? [],
+    messages,
     requiredFields: normalizeRequiredFields(state.requiredFields),
     seenRequiredFields: state.seenRequiredFields ?? [],
+    reGreet,
   };
 }
 
@@ -256,7 +262,10 @@ async function reqDeltaCheckNode(state: S) {
 async function draftReqDeltaNode(state: S) {
   const field = state.reqDelta[0] ?? state.missing;
   const label = field ? fieldLabelEs(field) : "documento";
-  const draft = `acabo de darme cuenta que la posición también pide tu ${label}, ¿me lo puedes compartir?`;
+  const draft = withReGreetPrefix(
+    `acabo de darme cuenta que la posición también pide tu ${label}, ¿me lo puedes compartir?`,
+    Boolean(state.reGreet),
+  );
   appendNode(state.runId, "draft_req_delta", field ?? "");
   return { draft, confirmStage: "req_delta" as ConfirmStage };
 }
@@ -270,7 +279,7 @@ async function draftAskNode(state: S) {
   const field = state.missing;
   const label = field ? fieldLabelEs(field) : "dato";
   const prefix = state.confirmNote ? `${state.confirmNote}. ` : "";
-  const draft = `${prefix}¿me pasas tu ${label}?`;
+  const draft = withReGreetPrefix(`${prefix}¿me pasas tu ${label}?`, Boolean(state.reGreet));
   appendNode(state.runId, "draft_ask", field ?? "");
   return { draft, confirmStage: "ask" as ConfirmStage };
 }
@@ -287,7 +296,10 @@ async function intentRouteNode(state: S) {
 }
 
 async function draftStatusOkNode(state: S) {
-  const draft = "vas bien, ya tengo lo esencial; te aviso cuando haya novedad";
+  const draft = withReGreetPrefix(
+    "vas bien, ya tengo lo esencial; te aviso cuando haya novedad",
+    Boolean(state.reGreet),
+  );
   appendNode(state.runId, "draft_status_ok", "ok");
   return { draft, confirmStage: "status_ok" as ConfirmStage };
 }
@@ -300,17 +312,22 @@ async function confirmStatusOkNode(state: S) {
 async function draftSmalltalkNode(state: S) {
   const greet = /^(hola|buenas|hey|qué\s+tal|que\s+tal)\b/i.test(state.input.trim());
   const missing = state.missing;
+  const longGap = Boolean(state.reGreet);
   let draft: string;
-  if (greet && missing) {
-    draft = `hola, soy Nuria de Grupo Sazón. para seguir, ¿me pasas tu ${fieldLabelEs(missing)}?`;
-  } else if (greet) {
-    draft = "hola, soy Nuria de Grupo Sazón — ¿en qué te ayudo con la vacante?";
+  if ((greet || longGap) && missing) {
+    draft = longGap
+      ? `hola de nuevo, soy Nuria de Grupo Sazón. para seguir, ¿me pasas tu ${fieldLabelEs(missing)}?`
+      : `hola, soy Nuria de Grupo Sazón. para seguir, ¿me pasas tu ${fieldLabelEs(missing)}?`;
+  } else if (greet || longGap) {
+    draft = longGap
+      ? "hola de nuevo, soy Nuria de Grupo Sazón — ¿en qué te ayudo con la vacante?"
+      : "hola, soy Nuria de Grupo Sazón — ¿en qué te ayudo con la vacante?";
   } else if (missing) {
-    draft = `¿me pasas tu ${fieldLabelEs(missing)}?`;
+    draft = withReGreetPrefix(`¿me pasas tu ${fieldLabelEs(missing)}?`, longGap);
   } else {
-    draft = "recibido, cualquier duda de la vacante me escribes";
+    draft = withReGreetPrefix("recibido, cualquier duda de la vacante me escribes", longGap);
   }
-  appendNode(state.runId, "draft_smalltalk", greet ? "greet" : "other");
+  appendNode(state.runId, "draft_smalltalk", longGap ? "re_greet" : greet ? "greet" : "other");
   return { draft, confirmStage: "smalltalk" as ConfirmStage };
 }
 

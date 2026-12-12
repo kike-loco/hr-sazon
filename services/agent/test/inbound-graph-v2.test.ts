@@ -128,3 +128,21 @@ test("V8 injection hits refuse", async () => {
   const scan = scanAiVoice(state.reply!);
   assert.equal(scan.pass, true);
 });
+
+test("re-greets after long silence (>10h)", async () => {
+  const oldAt = new Date(Date.now() - 11 * 3_600_000).toISOString();
+  const state = await runInboundMessage({
+    text: "sigo aquí",
+    runId: createRunId(),
+    profile: { attempts: {} },
+    messages: [
+      { role: "assistant", body: "¿me pasas tu nombre?", at: oldAt },
+      { role: "user", body: "sigo aquí", at: new Date().toISOString() },
+    ],
+    requiredFields: ["firstName", "lastName"],
+    seenRequiredFields: ["firstName", "lastName"],
+    cadenceSalt: 9,
+  });
+  assert.equal(state.reGreet, true);
+  assert.match(state.reply!.toLowerCase(), /hola/);
+});

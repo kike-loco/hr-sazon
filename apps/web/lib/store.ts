@@ -391,6 +391,16 @@ async function resolveJobRequiredFields(candidate: Candidate): Promise<Job["requ
   return job?.requiredFields;
 }
 
+function localAgentTurn(candidate: Candidate, text: string): AgentTurnResult {
+  const local = runTurn(candidate, text, new Date(), process.env.PUBLIC_ORIGIN);
+  return {
+    candidate: local.candidate,
+    reply: local.cadence.text,
+    cadence: local.cadence,
+    confirmStage: "fallback",
+  };
+}
+
 async function throughAgent(
   candidate: Candidate,
   text: string,
@@ -400,29 +410,56 @@ async function throughAgent(
   const jobRequiredFields = await resolveJobRequiredFields(candidate);
   if (!url) {
     if (options?.skipReply) return { candidate };
-    const local = runTurn(candidate, text, new Date(), process.env.PUBLIC_ORIGIN);
-    return { candidate: local.candidate, reply: local.cadence.text, cadence: local.cadence };
+    return localAgentTurn(candidate, text);
   }
-  const response = await fetch(`${url.replace(/\/$/, "")}/turn`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      candidate,
-      text,
-      origin: process.env.PUBLIC_ORIGIN,
-      channel: options?.channel ?? candidate.channel,
-      skipReply: options?.skipReply === true,
-      jobRequiredFields,
-    }),
-  });
-  if (!response.ok) throw new Error("agent");
-  const body = (await response.json()) as AgentTurnResult;
-  return {
-    candidate: body.candidate,
-    reply: body.reply,
-    cadence: body.cadence,
-    confirmStage: body.confirmStage,
-  };
+  try {
+    const response = await fetch(`${url.replace(/\/$/, "")}/turn`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        candidate,
+        text,
+        origin: process.env.PUBLIC_ORIGIN,
+        channel: options?.channel ?? candidate.channel,
+        skipReply: options?.skipReply === true,
+        jobRequiredFields,
+      }),
+      signal: AbortSignal.timeout(55_000),
+    });
+    if (!response.ok) {
+      console.error(JSON.stringify({
+        type: "agent.turn_http_error",
+        status: response.status,
+        candidateId: candidate.id,
+      }));
+      if (options?.skipReply) return { candidate };
+      return localAgentTurn(candidate, text);
+    }
+    const body = (await response.json()) as AgentTurnResult;
+    const reply = (body.reply ?? body.cadence?.text ?? "").trim();
+    if (!reply && !options?.skipReply) {
+      console.error(JSON.stringify({
+        type: "agent.turn_empty_reply",
+        candidateId: candidate.id,
+        confirmStage: body.confirmStage,
+      }));
+      return localAgentTurn(candidate, text);
+    }
+    return {
+      candidate: body.candidate ?? candidate,
+      reply: body.reply,
+      cadence: body.cadence,
+      confirmStage: body.confirmStage,
+    };
+  } catch (error) {
+    console.error(JSON.stringify({
+      type: "agent.turn_failed",
+      candidateId: candidate.id,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    if (options?.skipReply) return { candidate };
+    return localAgentTurn(candidate, text);
+  }
 }
 
 export async function speak(id: string | undefined, text: string, channel: "web" | "whatsapp", phone?: string, owner?: Owner) {
@@ -482,40 +519,75 @@ export async function receiveWhatsAppMessage(
   if (ghostIds.length) await deleteCandidatesById(ghostIds);
 
   if (!body) return candidate;
+  let turn: AgentTurnResult;
   try {
-    const turn = await throughAgent(candidate, body, { channel: "whatsapp" });
-    let next = turn.candidate;
-    const reply = (turn.reply ?? turn.cadence?.text ?? "").trim();
-    if (reply && next.phone && next.recruiterId) {
-      const cadence = turn.cadence ?? { thinkMs: 2_000, typeMs: 1_200, text: reply };
-      const sent = await bridgeSendWithCadence(next.recruiterId, next.phone, reply, cadence);
-      const now = new Date().toISOString();
-      if (sent) {
-        const last = next.messages[next.messages.length - 1];
-        const already =
-          last?.role === "assistant" && last.body.trim() === reply;
-        if (!already) {
-          next = {
-            ...next,
-            messages: [...next.messages, { role: "assistant", body: reply, at: now }],
-            updatedAt: now,
-          };
-        }
-      } else {
+    turn = await throughAgent(candidate, body, { channel: "whatsapp" });
+  } catch (error) {
+    console.error(JSON.stringify({
+      type: "wa.inbound_agent_fatal",
+      candidateId: candidate.id,
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    turn = localAgentTurn(candidate, body);
+  }
+
+  let next = turn.candidate;
+  const reply = (turn.reply ?? turn.cadence?.text ?? "").trim();
+  if (!reply) {
+    console.error(JSON.stringify({
+      type: "wa.inbound_empty_reply",
+      candidateId: candidate.id,
+      confirmStage: turn.confirmStage,
+    }));
+    await save(next);
+    return next;
+  }
+
+  if (next.phone && next.recruiterId) {
+    // On recovery/fallback, keep cadence short so the candidate still gets an answer.
+    const cadence = turn.confirmStage === "fallback"
+      ? { thinkMs: 1_200, typeMs: 900, text: reply }
+      : (turn.cadence ?? { thinkMs: 2_000, typeMs: 1_200, text: reply });
+    let sent = false;
+    try {
+      sent = await bridgeSendWithCadence(next.recruiterId, next.phone, reply, cadence);
+    } catch (error) {
+      console.error(JSON.stringify({
+        type: "wa.inbound_send_failed",
+        candidateId: candidate.id,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+      try {
+        sent = await bridgeSend(next.recruiterId, next.phone, reply);
+      } catch (retryError) {
+        console.error(JSON.stringify({
+          type: "wa.inbound_send_retry_failed",
+          candidateId: candidate.id,
+          error: retryError instanceof Error ? retryError.message : String(retryError),
+        }));
+      }
+    }
+    const now = new Date().toISOString();
+    if (sent) {
+      const last = next.messages[next.messages.length - 1];
+      const already = last?.role === "assistant" && last.body.trim() === reply;
+      if (!already) {
         next = {
           ...next,
-          waOutbox: [...(next.waOutbox ?? []), reply],
+          messages: [...next.messages, { role: "assistant", body: reply, at: now }],
           updatedAt: now,
         };
       }
-      await save(next);
     } else {
-      await save(next);
+      next = {
+        ...next,
+        waOutbox: [...(next.waOutbox ?? []), reply],
+        updatedAt: now,
+      };
     }
-    return next;
-  } catch {
-    return candidate;
   }
+  await save(next);
+  return next;
 }
 
 export type MoveCandidateResult =

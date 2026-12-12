@@ -817,6 +817,38 @@ export function silenceDue(candidate: Candidate, now: Date): boolean {
   return now.getTime() - Date.parse(lastUser.at) >= 36 * 3_600_000;
 }
 
+/** Re-open with a greeting after a long gap in the thread (~10h+). */
+export const REENGAGE_AFTER_MS = 10 * 3_600_000;
+
+/**
+ * True when the prior message in the thread is older than {@link REENGAGE_AFTER_MS}.
+ * Pass messages *including* the just-appended user turn — we ignore that last user row.
+ */
+export function needsReGreet(
+  messages: StoredMessage[] | undefined,
+  now: Date | number = Date.now(),
+): boolean {
+  if (!messages?.length) return false;
+  const nowMs = typeof now === "number" ? now : now.getTime();
+  // Drop the current inbound user message if it is the tip of the thread.
+  const prior =
+    messages.length >= 1 && messages[messages.length - 1]?.role === "user"
+      ? messages.slice(0, -1)
+      : messages;
+  if (!prior.length) return false;
+  const last = prior[prior.length - 1];
+  const at = Date.parse(last.at);
+  if (!Number.isFinite(at)) return false;
+  return nowMs - at >= REENGAGE_AFTER_MS;
+}
+
+export function withReGreetPrefix(body: string, reGreet: boolean): string {
+  const text = body.trim();
+  if (!reGreet || !text) return text;
+  if (/^(hola|buenas|hey)\b/i.test(text)) return text;
+  return `hola de nuevo, ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+}
+
 function applyPatch(profile: Profile, patch: Patch): Profile {
   const { recognized: _recognized, faq: _faq, ...rest } = patch;
   return {

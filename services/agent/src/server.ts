@@ -122,6 +122,16 @@ function proxyToAgentApi(req: IncomingMessage, res: ServerResponse) {
   req.pipe(upstream);
 }
 
+const nJobsPerWorker = Math.max(
+  1,
+  Math.min(4, Number(process.env.LANGGRAPH_N_JOBS_PER_WORKER ?? 2) || 2),
+);
+
+let apiChild: ChildProcess | null = null;
+let apiRestartTimer: ReturnType<typeof setTimeout> | null = null;
+let apiRestartAttempts = 0;
+let shuttingDown = false;
+
 function startAgentApi(): ChildProcess {
   const bin = join(cliRoot, "dist/cli/cli.mjs");
   const child = spawn(
@@ -135,6 +145,8 @@ function startAgentApi(): ChildProcess {
       String(apiPort),
       "--no-browser",
       "--no-reload",
+      "--n-jobs-per-worker",
+      String(nJobsPerWorker),
       "--config",
       join(packageRoot, "langgraph.json"),
     ],
@@ -158,10 +170,52 @@ function startAgentApi(): ChildProcess {
     process.stderr.write(chunk);
   });
   child.on("exit", (code, signal) => {
-    console.error(JSON.stringify({ type: "langgraph.api.exit", code, signal }));
-    process.exit(code && code !== 0 ? code : 1);
+    console.error(JSON.stringify({
+      type: "langgraph.api.exit",
+      code,
+      signal,
+      restarting: !shuttingDown,
+    }));
+    apiChild = null;
+    // Keep /turn (screening fallback) alive — restart Studio API instead of dying.
+    if (!shuttingDown) scheduleAgentApiRestart();
   });
   return child;
+}
+
+function scheduleAgentApiRestart() {
+  if (apiRestartTimer || shuttingDown) return;
+  apiRestartAttempts += 1;
+  const delayMs = Math.min(30_000, 1_000 * 2 ** Math.min(apiRestartAttempts - 1, 4));
+  console.error(JSON.stringify({
+    type: "langgraph.api.restart_scheduled",
+    attempt: apiRestartAttempts,
+    delayMs,
+  }));
+  apiRestartTimer = setTimeout(() => {
+    apiRestartTimer = null;
+    try {
+      apiChild = startAgentApi();
+      void waitForAgentApi(45_000)
+        .then(() => {
+          apiRestartAttempts = 0;
+          console.error(JSON.stringify({ type: "langgraph.api.restart_ok" }));
+        })
+        .catch((error) => {
+          console.error(JSON.stringify({
+            type: "langgraph.api.restart_failed",
+            error: error instanceof Error ? error.message : String(error),
+          }));
+          scheduleAgentApiRestart();
+        });
+    } catch (error) {
+      console.error(JSON.stringify({
+        type: "langgraph.api.restart_spawn_failed",
+        error: error instanceof Error ? error.message : String(error),
+      }));
+      scheduleAgentApiRestart();
+    }
+  }, delayMs);
 }
 
 async function waitForAgentApi(timeoutMs = 60_000) {
@@ -178,9 +232,28 @@ async function waitForAgentApi(timeoutMs = 60_000) {
   throw new Error(`langgraph api did not become ready on :${apiPort}`);
 }
 
-const apiChild = startAgentApi();
+apiChild = startAgentApi();
 
-await waitForAgentApi();
+try {
+  await waitForAgentApi();
+  apiRestartAttempts = 0;
+} catch (error) {
+  console.error(JSON.stringify({
+    type: "langgraph.api.initial_wait_failed",
+    error: error instanceof Error ? error.message : String(error),
+  }));
+  // Still serve /turn with screening fallback while API recovers.
+  scheduleAgentApiRestart();
+}
+
+process.on("SIGTERM", () => {
+  shuttingDown = true;
+  apiChild?.kill("SIGTERM");
+});
+process.on("SIGINT", () => {
+  shuttingDown = true;
+  apiChild?.kill("SIGINT");
+});
 
 createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`);

@@ -32,8 +32,12 @@ services:
     # Host :4111 is litiger-mastra; publish HR Agent Server elsewhere for Caddy /lg.
     ports:
       - "127.0.0.1:4113:4111"
+    restart: unless-stopped
+    mem_limit: 768m
     environment:
       FIREBASE_AUTH_EMULATOR_HOST: ""
+      LANGGRAPH_N_JOBS_PER_WORKER: "2"
+      NODE_OPTIONS: "--max-old-space-size=640"
       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-${LANGCHAIN_API_KEY:-}}
       LANGCHAIN_API_KEY: ${LANGCHAIN_API_KEY:-${LANGSMITH_API_KEY:-}}
       LANGSMITH_TRACING: ${LANGSMITH_TRACING:-}

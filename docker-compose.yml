@@ -92,6 +92,9 @@ services:
     environment:
       PORT: "4111"
       LANGGRAPH_API_PORT: "2024"
+      # Keep Studio workers lean — 10 × schema workers OOM'd the 384m box.
+      LANGGRAPH_N_JOBS_PER_WORKER: ${LANGGRAPH_N_JOBS_PER_WORKER:-2}
+      NODE_OPTIONS: ${LANGGRAPH_NODE_OPTIONS:---max-old-space-size=640}
       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-${LANGCHAIN_API_KEY:-}}
       LANGCHAIN_API_KEY: ${LANGCHAIN_API_KEY:-${LANGSMITH_API_KEY:-}}
       LANGSMITH_TRACING: ${LANGSMITH_TRACING:-}
@@ -110,7 +113,8 @@ services:
       dgraph-acl-init:
         condition: service_completed_successfully
     networks: [hr]
-    mem_limit: 384m
+    restart: unless-stopped
+    mem_limit: 768m
     healthcheck:
       test:
         [

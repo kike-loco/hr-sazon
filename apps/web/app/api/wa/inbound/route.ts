@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ reply: "", status: candidate.status });
   }
 
-  // No auto-reply on WhatsApp — recruiters write from the board chat.
+  // Auto-reply is applied inside receiveWhatsAppMessage (agent + WA bridge).
   return NextResponse.json({
     reply: "",
     status: candidate.status,
