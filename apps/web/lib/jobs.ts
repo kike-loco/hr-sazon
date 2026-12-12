@@ -1,5 +1,13 @@
+import {
+  LOCKED_REQUIRED_FIELDS,
+  normalizeRequiredFields,
+  type ScreeningFieldId,
+} from "@sazon/screening";
+
 export const JOB_STATUSES = ["open", "filled", "closed", "on_hold"] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
+
+export type { ScreeningFieldId };
 
 export type Job = {
   id: string;
@@ -13,6 +21,8 @@ export type Job = {
   notes: string;
   /** Lifecycle: open = assignable; filled = hired; closed / on_hold = manual. */
   status: JobStatus;
+  /** Screening fields required for this posting (firstName+lastName always on). */
+  requiredFields: ScreeningFieldId[];
   updatedAt: string;
 };
 
@@ -55,12 +65,14 @@ export function isJob(value: unknown): value is Job {
   return true;
 }
 
-/** Coerce disk/API rows (including legacy without status) into a full Job. */
+/** Coerce disk/API rows (including legacy without status/requiredFields) into a full Job. */
 export function hydrateJob(value: unknown): Job | null {
   if (!isJob(value)) return null;
+  const raw = value as Job & { requiredFields?: unknown };
   return {
     ...value,
-    status: normalizeJobStatus((value as Job).status),
+    status: normalizeJobStatus(raw.status),
+    requiredFields: normalizeRequiredFields(raw.requiredFields ?? [...LOCKED_REQUIRED_FIELDS]),
   };
 }
 
@@ -71,3 +83,5 @@ export function sortJobs(jobs: Job[]): Job[] {
     return b.updatedAt.localeCompare(a.updatedAt);
   });
 }
+
+export { LOCKED_REQUIRED_FIELDS, normalizeRequiredFields };

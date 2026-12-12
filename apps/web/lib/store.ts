@@ -15,10 +15,10 @@ import {
   type Status,
 } from "@sazon/screening";
 import { ORGANIZATION_ID } from "./auth";
-import { bridgeSend } from "./bridge";
+import { bridgeSend, bridgeSendWithCadence } from "./bridge";
 import { buildDemoCandidates } from "./demo-candidates";
 import { dgraphConfigured, dgraphFetch } from "./dgraph";
-import { isJobAssignable } from "./jobs";
+import { isJobAssignable, type Job } from "./jobs";
 import { getJob } from "./jobs-store";
 import { isLikelyWaLid, normalizePhone, phonesMatch } from "./phone";
 import { statusRequiresJob } from "./status";
@@ -377,15 +377,31 @@ export async function createManualCandidate(
   return candidate;
 }
 
+type AgentTurnResult = {
+  candidate: Candidate;
+  reply?: string;
+  cadence?: { thinkMs: number; typeMs: number; text: string };
+  confirmStage?: string;
+};
+
+async function resolveJobRequiredFields(candidate: Candidate): Promise<Job["requiredFields"] | undefined> {
+  const jobId = candidate.jobId?.trim();
+  if (!jobId) return undefined;
+  const job = await getJob(jobId);
+  return job?.requiredFields;
+}
+
 async function throughAgent(
   candidate: Candidate,
   text: string,
   options?: { channel?: string; skipReply?: boolean },
-): Promise<Candidate> {
+): Promise<AgentTurnResult> {
   const url = process.env.MASTRA_URL || process.env.AGENT_URL;
+  const jobRequiredFields = await resolveJobRequiredFields(candidate);
   if (!url) {
-    if (options?.skipReply) return candidate;
-    return runTurn(candidate, text, new Date(), process.env.PUBLIC_ORIGIN).candidate;
+    if (options?.skipReply) return { candidate };
+    const local = runTurn(candidate, text, new Date(), process.env.PUBLIC_ORIGIN);
+    return { candidate: local.candidate, reply: local.cadence.text, cadence: local.cadence };
   }
   const response = await fetch(`${url.replace(/\/$/, "")}/turn`, {
     method: "POST",
@@ -396,11 +412,17 @@ async function throughAgent(
       origin: process.env.PUBLIC_ORIGIN,
       channel: options?.channel ?? candidate.channel,
       skipReply: options?.skipReply === true,
+      jobRequiredFields,
     }),
   });
   if (!response.ok) throw new Error("agent");
-  const body = (await response.json()) as { candidate: Candidate };
-  return body.candidate;
+  const body = (await response.json()) as AgentTurnResult;
+  return {
+    candidate: body.candidate,
+    reply: body.reply,
+    cadence: body.cadence,
+    confirmStage: body.confirmStage,
+  };
 }
 
 export async function speak(id: string | undefined, text: string, channel: "web" | "whatsapp", phone?: string, owner?: Owner) {
@@ -413,7 +435,7 @@ export async function speak(id: string | undefined, text: string, channel: "web"
   claim(candidate, owner);
   let next: Candidate;
   try {
-    next = await throughAgent(candidate, text);
+    next = (await throughAgent(candidate, text)).candidate;
   } catch {
     next = runTurn(candidate, text, new Date(), process.env.PUBLIC_ORIGIN).candidate;
   }
@@ -422,8 +444,8 @@ export async function speak(id: string | undefined, text: string, channel: "web"
 }
 
 /**
- * Inbound WhatsApp from a candidate: store the user message and run LangGraph
- * for logging/routing. Does not auto-reply on WhatsApp (recruiter-driven).
+ * Inbound WhatsApp from a candidate: store the user message, run inbound graph,
+ * and auto-reply with think/type cadence + composing presence.
  */
 export async function receiveWhatsAppMessage(
   phone: string,
@@ -461,8 +483,36 @@ export async function receiveWhatsAppMessage(
 
   if (!body) return candidate;
   try {
-    // Register inbound on LangGraph without appending an assistant WhatsApp reply.
-    return await throughAgent(candidate, body, { channel: "whatsapp", skipReply: true });
+    const turn = await throughAgent(candidate, body, { channel: "whatsapp" });
+    let next = turn.candidate;
+    const reply = (turn.reply ?? turn.cadence?.text ?? "").trim();
+    if (reply && next.phone && next.recruiterId) {
+      const cadence = turn.cadence ?? { thinkMs: 2_000, typeMs: 1_200, text: reply };
+      const sent = await bridgeSendWithCadence(next.recruiterId, next.phone, reply, cadence);
+      const now = new Date().toISOString();
+      if (sent) {
+        const last = next.messages[next.messages.length - 1];
+        const already =
+          last?.role === "assistant" && last.body.trim() === reply;
+        if (!already) {
+          next = {
+            ...next,
+            messages: [...next.messages, { role: "assistant", body: reply, at: now }],
+            updatedAt: now,
+          };
+        }
+      } else {
+        next = {
+          ...next,
+          waOutbox: [...(next.waOutbox ?? []), reply],
+          updatedAt: now,
+        };
+      }
+      await save(next);
+    } else {
+      await save(next);
+    }
+    return next;
   } catch {
     return candidate;
   }

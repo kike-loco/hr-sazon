@@ -263,21 +263,19 @@ export class SessionManager {
     return this.status(recruiterId);
   }
 
-  async send(recruiterId, to, text) {
-    const session = this.ensure(recruiterId);
-    if (!session.ready || !session.socket) {
-      const error = new Error("not_ready");
-      error.code = "not_ready";
-      throw error;
-    }
+  /**
+   * Resolve a phone/JID to the best Baileys target (prefer LID when available).
+   * @param {any} session
+   * @param {string} to
+   * @param {string} recruiterId
+   */
+  async resolveTarget(session, to, recruiterId) {
     const jid = toJid(to);
-    const body = String(text ?? "").trim();
-    if (!jid || !body) {
+    if (!jid) {
       const error = new Error("bad_request");
       error.code = "bad_request";
       throw error;
     }
-    // Prefer the JID WhatsApp returns (may be LID / alternate) over a guessed @s.whatsapp.net.
     const digits = normalizeDigits(to);
     let target = jid;
     try {
@@ -285,7 +283,6 @@ export class SessionManager {
       console.log("onWhatsApp", recruiterId, digits, JSON.stringify(checked));
       const hit = Array.isArray(checked) ? checked.find((item) => item?.exists) : null;
       if (hit?.lid && hit?.jid) this.rememberLidMapping(session, hit.lid, hit.jid);
-      // Prefer LID when WhatsApp returns one — PN @s.whatsapp.net often fails assertSessions on multi-device.
       if (hit?.lid) target = hit.lid;
       else if (hit?.jid) target = hit.jid;
       else if (Array.isArray(checked) && checked.length && checked.every((item) => item && item.exists === false)) {
@@ -297,6 +294,48 @@ export class SessionManager {
       if (error?.code === "not_whatsapp") throw error;
       console.warn("onWhatsApp failed", recruiterId, digits, error?.message ?? error);
     }
+    return { digits, jid, target };
+  }
+
+  /**
+   * @param {string} recruiterId
+   * @param {string} to
+   * @param {"composing"|"paused"|"available"|"unavailable"} state
+   */
+  async presence(recruiterId, to, state = "composing") {
+    const session = this.ensure(recruiterId);
+    if (!session.ready || !session.socket) {
+      const error = new Error("not_ready");
+      error.code = "not_ready";
+      throw error;
+    }
+    const allowed = new Set(["composing", "paused", "available", "unavailable"]);
+    const presenceState = allowed.has(state) ? state : "composing";
+    const { target } = await this.resolveTarget(session, to, recruiterId);
+    try {
+      await session.socket.presenceSubscribe(target);
+      await session.socket.sendPresenceUpdate(presenceState, target);
+    } catch (error) {
+      console.warn("wa presence failed", recruiterId, error?.message ?? error);
+      return { ok: false, state: presenceState };
+    }
+    return { ok: true, state: presenceState };
+  }
+
+  async send(recruiterId, to, text) {
+    const session = this.ensure(recruiterId);
+    if (!session.ready || !session.socket) {
+      const error = new Error("not_ready");
+      error.code = "not_ready";
+      throw error;
+    }
+    const body = String(text ?? "").trim();
+    if (!body) {
+      const error = new Error("bad_request");
+      error.code = "bad_request";
+      throw error;
+    }
+    const { digits, jid, target } = await this.resolveTarget(session, to, recruiterId);
     console.log("wa send attempt", recruiterId, { digits, jid, target });
     try {
       const result = await session.socket.sendMessage(target, { text: body });

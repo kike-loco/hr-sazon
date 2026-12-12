@@ -1,38 +1,73 @@
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import {
+  extractPatch,
+  fieldLabelEs,
+  missingRequired,
+  normalizeRequiredFields,
+  requiredFieldsDelta,
+  splitFullName,
+  type Cadence,
+  type Profile,
+  type ScreeningFieldId,
+  type StoredMessage,
+} from "@sazon/screening";
+import { repairForScan, scanAiVoice } from "./ai-scan.ts";
+import { SAFE_REFUSE_ES, outputGuard, promptGuard } from "./guards.ts";
+import { HUMANIZE_SYSTEM, humanizeRules } from "./humanize-voice.ts";
+import {
   createFastLlm,
   createSmartLlm,
-  fastModelId,
   llmConfigured,
   smartModelId,
 } from "./llm.ts";
 import { appendNode, finishRun, startRun } from "./runs.ts";
 
-export type ComplexityRoute = "fast" | "smart";
+export type ConfirmStage =
+  | "none"
+  | "extract"
+  | "ask"
+  | "req_delta"
+  | "status_ok"
+  | "smalltalk"
+  | "refuse";
+
+export type ReqDeltaKind = "new_required" | "missing_no_delta" | "complete";
 
 const InboundAnnotation = Annotation.Root({
   input: Annotation<string>,
   channel: Annotation<string | undefined>,
   candidateId: Annotation<string | undefined>,
   runId: Annotation<string>,
-  route: Annotation<ComplexityRoute | undefined>,
-  model: Annotation<string | undefined>,
+  profile: Annotation<Profile>,
+  messages: Annotation<StoredMessage[]>,
+  requiredFields: Annotation<ScreeningFieldId[]>,
+  seenRequiredFields: Annotation<string[]>,
+  cvUrl: Annotation<string | undefined>,
+  cadenceSalt: Annotation<number>,
+  profileLoaded: Annotation<boolean | undefined>,
+  threadLoaded: Annotation<boolean | undefined>,
+  jobReqsLoaded: Annotation<boolean | undefined>,
+  extractedPatch: Annotation<Record<string, unknown> | undefined>,
+  extractedFields: Annotation<string[]>,
+  confirmNote: Annotation<string | undefined>,
+  missing: Annotation<ScreeningFieldId | null>,
+  reqDelta: Annotation<ScreeningFieldId[]>,
+  routeKind: Annotation<ReqDeltaKind | undefined>,
+  intentKind: Annotation<"status" | "other" | undefined>,
+  confirmStage: Annotation<ConfirmStage>,
+  draft: Annotation<string | undefined>,
   reply: Annotation<string | undefined>,
-  thinking: Annotation<string | undefined>,
+  humanizeRetries: Annotation<number>,
+  aiScore: Annotation<number | undefined>,
+  guardBlocked: Annotation<boolean | undefined>,
+  cadence: Annotation<Cadence | undefined>,
+  seenRequiredFieldsNext: Annotation<string[] | undefined>,
+  model: Annotation<string | undefined>,
   error: Annotation<string | undefined>,
 });
 
-const COMPLEX_HINT =
-  /\b(negoci\w*|salari\w*|oferta|contrato|legal|explic\w*|por\s+qu[eé]|compar\w*|estrateg\w*|plan\w*|analy[sz]\w*|explain|why|complex|thinking)\b/i;
-
-export function chooseRoute(text: string): ComplexityRoute {
-  const trimmed = text.trim();
-  if (trimmed.length > 280) return "smart";
-  if (COMPLEX_HINT.test(trimmed)) return "smart";
-  if ((trimmed.match(/[?.!]/g) || []).length >= 3) return "smart";
-  return "fast";
-}
+type S = typeof InboundAnnotation.State;
 
 function contentText(content: unknown): string {
   if (typeof content === "string") return content.trim();
@@ -51,93 +86,419 @@ function contentText(content: unknown): string {
   return String(content ?? "").trim();
 }
 
-async function ingestNode(state: typeof InboundAnnotation.State) {
-  appendNode(state.runId, "ingest", `chars=${state.input.length}`);
+function isStatusAsk(text: string): boolean {
+  return /\b(estatus|status|proceso|avance|cómo\s+voy|como\s+voy|qué\s+falta|que\s+falta|novedad)\b/i.test(
+    text,
+  );
+}
+
+function applyExtractedToProfile(profile: Profile, text: string): {
+  profile: Profile;
+  fields: string[];
+  note?: string;
+} {
+  const awaiting = "fullName";
+  const patch = extractPatch(text, new Date(), awaiting);
+  const next: Profile = { ...profile, attempts: { ...profile.attempts } };
+  const fields: string[] = [...patch.recognized];
+  if (patch.fullName) {
+    const split = splitFullName(patch.fullName);
+    next.fullName = patch.fullName;
+    if (split.firstName) next.firstName = split.firstName;
+    if (split.lastName) next.lastName = split.lastName;
+    fields.push("fullName", "firstName", "lastName");
+  }
+  if (patch.hasLicense !== undefined) {
+    next.hasLicense = patch.hasLicense;
+    fields.push("hasLicense");
+  }
+  if (patch.city) {
+    next.city = patch.city;
+    fields.push("city");
+  }
+  if (patch.availability) {
+    next.availability = patch.availability;
+    fields.push("availability");
+  }
+  if (patch.schedule) {
+    next.schedule = patch.schedule;
+    fields.push("schedule");
+  }
+  if (patch.experienceYears !== undefined) {
+    next.experienceYears = patch.experienceYears;
+    fields.push("experience");
+  }
+  if (patch.startDate) {
+    next.startDate = patch.startDate;
+    fields.push("startDate");
+  }
+  if (patch.email) {
+    next.email = patch.email;
+    fields.push("email");
+  }
+  const uniq = [...new Set(fields.filter(Boolean))];
+  const note =
+    uniq.length > 0
+      ? `perfecto, me quedo con eso`
+      : undefined;
+  return { profile: next, fields: uniq, note };
+}
+
+export function planInboundCadence(text: string, salt: number): Cadence {
+  const len = Math.max(1, text.trim().length);
+  const thinkBase = 2_000 + ((salt * 1103) % 28_000);
+  const thinkMs = Math.min(30_000, Math.max(2_000, thinkBase));
+  const typeMs = Math.min(12_000, Math.max(1_200, Math.round(len * (40 + (salt % 30)))));
   return {
-    input: state.input.trim(),
+    thinkMs,
+    typeMs,
+    typo: false,
+    revoke: false,
+    text,
   };
 }
 
-async function routeNode(state: typeof InboundAnnotation.State) {
-  const route = chooseRoute(state.input);
-  const model = route === "fast" ? fastModelId() : smartModelId();
-  appendNode(state.runId, "route_complexity", `${route} → ${model}`);
-  return { route, model };
+async function ingestNode(state: S) {
+  appendNode(state.runId, "ingest", `chars=${state.input.length}`);
+  return { input: state.input.trim(), confirmStage: "none" as ConfirmStage, humanizeRetries: 0 };
 }
 
-async function llmFastNode(state: typeof InboundAnnotation.State) {
-  appendNode(state.runId, "llm_fast", state.model);
-  if (!llmConfigured()) {
-    return { error: "missing_freellmapi_key", reply: undefined };
+async function promptGuardNode(state: S) {
+  const result = promptGuard(state.input);
+  appendNode(state.runId, "prompt_guard", result.ok ? "ok" : result.reason);
+  if (!result.ok) {
+    return {
+      guardBlocked: true,
+      confirmStage: "refuse" as ConfirmStage,
+      draft: SAFE_REFUSE_ES,
+      reply: SAFE_REFUSE_ES,
+    };
   }
-  try {
-    const llm = createFastLlm();
-    const result = await llm.invoke([
-      new SystemMessage(
-        "You are Nuria, a concise recruiting assistant for Grupo Sazón. Reply briefly in the user's language. One or two short sentences.",
-      ),
-      new HumanMessage(state.input),
-    ]);
-    return { reply: contentText(result.content) || "recibido" };
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : "llm_fast_failed" };
-  }
+  return { guardBlocked: false };
 }
 
-async function llmSmartNode(state: typeof InboundAnnotation.State) {
-  appendNode(state.runId, "llm_smart", state.model);
+async function loadProfileNode(state: S) {
+  appendNode(state.runId, "load_profile", state.candidateId ?? "anon");
+  return { profileLoaded: true, profile: state.profile ?? { attempts: {} } };
+}
+
+async function loadThreadNode(state: S) {
+  appendNode(state.runId, "load_thread", `msgs=${(state.messages ?? []).length}`);
+  return { threadLoaded: true, messages: state.messages ?? [] };
+}
+
+async function loadJobReqsNode(state: S) {
+  const requiredFields = normalizeRequiredFields(state.requiredFields);
+  appendNode(state.runId, "load_job_reqs", requiredFields.join(","));
+  return { jobReqsLoaded: true, requiredFields };
+}
+
+async function mergeContextNode(state: S) {
+  appendNode(state.runId, "merge_context", "ok");
+  return {
+    profile: state.profile ?? { attempts: {} },
+    messages: state.messages ?? [],
+    requiredFields: normalizeRequiredFields(state.requiredFields),
+    seenRequiredFields: state.seenRequiredFields ?? [],
+  };
+}
+
+async function extractPatchFastNode(state: S) {
+  appendNode(state.runId, "extract_patch_fast", "rules");
+  const applied = applyExtractedToProfile(state.profile ?? { attempts: {} }, state.input);
+  return {
+    profile: applied.profile,
+    extractedFields: applied.fields,
+    confirmNote: applied.note,
+    extractedPatch: { fields: applied.fields },
+  };
+}
+
+async function applyPatchNode(state: S) {
+  appendNode(state.runId, "apply_patch", `${(state.extractedFields ?? []).length} fields`);
+  return {};
+}
+
+async function confirmExtractNode(state: S) {
+  const fields = state.extractedFields ?? [];
+  appendNode(state.runId, "confirm_extract", fields.join(",") || "none");
+  if (fields.length) {
+    return { confirmStage: "extract" as ConfirmStage, confirmNote: state.confirmNote ?? "perfecto, me quedo con eso" };
+  }
+  return { confirmStage: "none" as ConfirmStage };
+}
+
+async function gapFastNode(state: S) {
+  const missing = missingRequired(
+    state.profile ?? { attempts: {} },
+    state.requiredFields ?? [],
+    state.cvUrl,
+  );
+  appendNode(state.runId, "gap_fast", missing ?? "complete");
+  return { missing };
+}
+
+async function reqDeltaCheckNode(state: S) {
+  const delta = requiredFieldsDelta(state.requiredFields ?? [], state.seenRequiredFields);
+  const missing = state.missing;
+  let routeKind: ReqDeltaKind = "complete";
+  if (delta.length > 0 && missing && delta.includes(missing)) {
+    routeKind = "new_required";
+  } else if (missing) {
+    routeKind = "missing_no_delta";
+  } else {
+    routeKind = "complete";
+  }
+  appendNode(state.runId, "req_delta_check", `${routeKind}:${delta.join(",") || "-"}`);
+  return { reqDelta: delta, routeKind };
+}
+
+async function draftReqDeltaNode(state: S) {
+  const field = state.reqDelta[0] ?? state.missing;
+  const label = field ? fieldLabelEs(field) : "documento";
+  const draft = `acabo de darme cuenta que la posición también pide tu ${label}, ¿me lo puedes compartir?`;
+  appendNode(state.runId, "draft_req_delta", field ?? "");
+  return { draft, confirmStage: "req_delta" as ConfirmStage };
+}
+
+async function confirmReqDeltaNode(state: S) {
+  appendNode(state.runId, "confirm_req_delta", "ok");
+  return { draft: state.draft };
+}
+
+async function draftAskNode(state: S) {
+  const field = state.missing;
+  const label = field ? fieldLabelEs(field) : "dato";
+  const prefix = state.confirmNote ? `${state.confirmNote}. ` : "";
+  const draft = `${prefix}¿me pasas tu ${label}?`;
+  appendNode(state.runId, "draft_ask", field ?? "");
+  return { draft, confirmStage: "ask" as ConfirmStage };
+}
+
+async function confirmAskNode(state: S) {
+  appendNode(state.runId, "confirm_ask", "ok");
+  return { draft: state.draft };
+}
+
+async function intentRouteNode(state: S) {
+  const intentKind = isStatusAsk(state.input) ? "status" : "other";
+  appendNode(state.runId, "intent_route", intentKind);
+  return { intentKind };
+}
+
+async function draftStatusOkNode(state: S) {
+  const draft = "vas bien, ya tengo lo esencial; te aviso cuando haya novedad";
+  appendNode(state.runId, "draft_status_ok", "ok");
+  return { draft, confirmStage: "status_ok" as ConfirmStage };
+}
+
+async function confirmStatusOkNode(state: S) {
+  appendNode(state.runId, "confirm_status_ok", "ok");
+  return { draft: state.draft };
+}
+
+async function draftSmalltalkNode(state: S) {
+  const greet = /^(hola|buenas|hey|qué\s+tal|que\s+tal)\b/i.test(state.input.trim());
+  const missing = state.missing;
+  let draft: string;
+  if (greet && missing) {
+    draft = `hola, soy Nuria de Grupo Sazón. para seguir, ¿me pasas tu ${fieldLabelEs(missing)}?`;
+  } else if (greet) {
+    draft = "hola, soy Nuria de Grupo Sazón — ¿en qué te ayudo con la vacante?";
+  } else if (missing) {
+    draft = `¿me pasas tu ${fieldLabelEs(missing)}?`;
+  } else {
+    draft = "recibido, cualquier duda de la vacante me escribes";
+  }
+  appendNode(state.runId, "draft_smalltalk", greet ? "greet" : "other");
+  return { draft, confirmStage: "smalltalk" as ConfirmStage };
+}
+
+async function humanizeSmartNode(state: S) {
+  appendNode(state.runId, "humanize_smart", smartModelId());
+  const fromScanRetry = typeof state.aiScore === "number" && state.aiScore >= 35;
+  const humanizeRetries = fromScanRetry
+    ? (state.humanizeRetries ?? 0) + 1
+    : (state.humanizeRetries ?? 0);
+  const seed = fromScanRetry
+    ? repairForScan(state.draft || state.reply || "")
+    : (state.draft || state.reply || "");
+  const base = humanizeRules(seed);
   if (!llmConfigured()) {
-    return { error: "missing_freellmapi_key", reply: undefined };
+    return { reply: base, draft: base, model: smartModelId(), humanizeRetries, aiScore: undefined };
   }
   try {
     const llm = createSmartLlm();
     const result = await llm.invoke([
-      new SystemMessage(
-        "You are Nuria, a careful recruiting assistant for Grupo Sazón. Think through the ask, then answer clearly in the user's language. Keep the spoken reply under 4 short sentences.",
+      new SystemMessage(HUMANIZE_SYSTEM),
+      new HumanMessage(
+        `Reescribe este borrador para WhatsApp sin perder la intención:\n${base}`,
       ),
-      new HumanMessage(state.input),
     ]);
-    const reply = contentText(result.content) || "recibido";
-    const thinking =
-      typeof (result as { additional_kwargs?: { reasoning?: string } }).additional_kwargs?.reasoning === "string"
-        ? (result as { additional_kwargs: { reasoning: string } }).additional_kwargs.reasoning
-        : undefined;
-    return { reply, thinking };
+    const reply = humanizeRules(contentText(result.content) || base);
+    return { reply, draft: reply, model: smartModelId(), humanizeRetries, aiScore: undefined };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "llm_smart_failed" };
+    return {
+      reply: base,
+      draft: base,
+      error: error instanceof Error ? error.message : "humanize_failed",
+      model: smartModelId(),
+      humanizeRetries,
+      aiScore: undefined,
+    };
   }
 }
 
-async function finalizeNode(state: typeof InboundAnnotation.State) {
-  appendNode(state.runId, "finalize", state.error ? `error:${state.error}` : "ok");
+async function aiScanNode(state: S) {
+  const text = state.reply || state.draft || "";
+  const scan = scanAiVoice(text);
+  appendNode(state.runId, "ai_scan", `${scan.pass ? "pass" : "fail"}:${scan.score}`);
+  return { aiScore: scan.score, reply: text };
+}
+
+async function outputGuardNode(state: S) {
+  const text = state.reply || state.draft || "";
+  const result = outputGuard(text);
+  appendNode(state.runId, "output_guard", result.ok ? "ok" : result.reason);
+  if (!result.ok) {
+    return {
+      guardBlocked: true,
+      confirmStage: "refuse" as ConfirmStage,
+      reply: SAFE_REFUSE_ES,
+      draft: SAFE_REFUSE_ES,
+    };
+  }
+  return { reply: text };
+}
+
+async function safeRefuseNode(state: S) {
+  appendNode(state.runId, "safe_refuse", "ok");
+  return { reply: SAFE_REFUSE_ES, draft: SAFE_REFUSE_ES, confirmStage: "refuse" as ConfirmStage };
+}
+
+async function cadencePlanNode(state: S) {
+  const text = state.reply || SAFE_REFUSE_ES;
+  const cadence = planInboundCadence(text, state.cadenceSalt ?? 7);
+  appendNode(state.runId, "cadence_plan", `think=${cadence.thinkMs},type=${cadence.typeMs}`);
+  return { cadence, reply: text };
+}
+
+async function waPresenceSendNode(state: S) {
+  appendNode(
+    state.runId,
+    "wa_presence_send",
+    state.channel === "whatsapp" ? "pending_client" : "skip",
+  );
+  return {};
+}
+
+async function persistSeenReqsNode(state: S) {
+  const next = normalizeRequiredFields(state.requiredFields);
+  appendNode(state.runId, "persist_seen_reqs", next.join(","));
+  return { seenRequiredFieldsNext: next };
+}
+
+async function finalizeNode(state: S) {
+  appendNode(state.runId, "finalize", state.error ? `error:${state.error}` : state.confirmStage);
   finishRun(state.runId, {
-    route: state.route,
+    route: state.confirmStage === "refuse" ? "fast" : "smart",
     model: state.model,
     output: state.reply,
-    thinking: state.thinking,
     error: state.error,
   });
   return {};
 }
 
+function afterPromptGuard(state: S) {
+  return state.guardBlocked ? "safe_refuse" : "load_profile";
+}
+
+function afterReqDelta(state: S) {
+  if (state.routeKind === "new_required") return "draft_req_delta";
+  if (state.routeKind === "missing_no_delta") return "draft_ask";
+  return "intent_route";
+}
+
+function afterIntent(state: S) {
+  return state.intentKind === "status" ? "draft_status_ok" : "draft_smalltalk";
+}
+
+function afterAiScan(state: S) {
+  const fail = (state.aiScore ?? 0) >= 35;
+  if (fail && (state.humanizeRetries ?? 0) < 2) {
+    return "humanize_smart";
+  }
+  return "output_guard";
+}
+
 const graph = new StateGraph(InboundAnnotation)
   .addNode("ingest", ingestNode)
-  .addNode("route_complexity", routeNode)
-  .addNode("llm_fast", llmFastNode)
-  .addNode("llm_smart", llmSmartNode)
+  .addNode("prompt_guard", promptGuardNode)
+  .addNode("load_profile", loadProfileNode)
+  .addNode("load_thread", loadThreadNode)
+  .addNode("load_job_reqs", loadJobReqsNode)
+  .addNode("merge_context", mergeContextNode)
+  .addNode("extract_patch_fast", extractPatchFastNode)
+  .addNode("apply_patch", applyPatchNode)
+  .addNode("confirm_extract", confirmExtractNode)
+  .addNode("gap_fast", gapFastNode)
+  .addNode("req_delta_check", reqDeltaCheckNode)
+  .addNode("draft_req_delta", draftReqDeltaNode)
+  .addNode("confirm_req_delta", confirmReqDeltaNode)
+  .addNode("draft_ask", draftAskNode)
+  .addNode("confirm_ask", confirmAskNode)
+  .addNode("intent_route", intentRouteNode)
+  .addNode("draft_status_ok", draftStatusOkNode)
+  .addNode("confirm_status_ok", confirmStatusOkNode)
+  .addNode("draft_smalltalk", draftSmalltalkNode)
+  .addNode("humanize_smart", humanizeSmartNode)
+  .addNode("ai_scan", aiScanNode)
+  .addNode("output_guard", outputGuardNode)
+  .addNode("safe_refuse", safeRefuseNode)
+  .addNode("cadence_plan", cadencePlanNode)
+  .addNode("wa_presence_send", waPresenceSendNode)
+  .addNode("persist_seen_reqs", persistSeenReqsNode)
   .addNode("finalize", finalizeNode)
   .addEdge(START, "ingest")
-  .addEdge("ingest", "route_complexity")
-  .addConditionalEdges(
-    "route_complexity",
-    (state) => (state.route === "smart" ? "llm_smart" : "llm_fast"),
-    {
-      llm_fast: "llm_fast",
-      llm_smart: "llm_smart",
-    },
-  )
-  .addEdge("llm_fast", "finalize")
-  .addEdge("llm_smart", "finalize")
+  .addEdge("ingest", "prompt_guard")
+  .addConditionalEdges("prompt_guard", afterPromptGuard, {
+    safe_refuse: "safe_refuse",
+    load_profile: "load_profile",
+  })
+  .addEdge("load_profile", "load_thread")
+  .addEdge("load_thread", "load_job_reqs")
+  .addEdge("load_job_reqs", "merge_context")
+  .addEdge("merge_context", "extract_patch_fast")
+  .addEdge("extract_patch_fast", "apply_patch")
+  .addEdge("apply_patch", "confirm_extract")
+  .addEdge("confirm_extract", "gap_fast")
+  .addEdge("gap_fast", "req_delta_check")
+  .addConditionalEdges("req_delta_check", afterReqDelta, {
+    draft_req_delta: "draft_req_delta",
+    draft_ask: "draft_ask",
+    intent_route: "intent_route",
+  })
+  .addEdge("draft_req_delta", "confirm_req_delta")
+  .addEdge("confirm_req_delta", "humanize_smart")
+  .addEdge("draft_ask", "confirm_ask")
+  .addEdge("confirm_ask", "humanize_smart")
+  .addConditionalEdges("intent_route", afterIntent, {
+    draft_status_ok: "draft_status_ok",
+    draft_smalltalk: "draft_smalltalk",
+  })
+  .addEdge("draft_status_ok", "confirm_status_ok")
+  .addEdge("confirm_status_ok", "humanize_smart")
+  .addEdge("draft_smalltalk", "humanize_smart")
+  .addEdge("humanize_smart", "ai_scan")
+  .addConditionalEdges("ai_scan", afterAiScan, {
+    humanize_smart: "humanize_smart",
+    output_guard: "output_guard",
+  })
+  .addEdge("output_guard", "cadence_plan")
+  .addEdge("safe_refuse", "cadence_plan")
+  .addEdge("cadence_plan", "wa_presence_send")
+  .addEdge("wa_presence_send", "persist_seen_reqs")
+  .addEdge("persist_seen_reqs", "finalize")
   .addEdge("finalize", END);
 
 export const inboundMessageGraph = graph.compile({ name: "inbound-message" });
@@ -147,6 +508,12 @@ export async function runInboundMessage(input: {
   channel?: string;
   candidateId?: string;
   runId: string;
+  profile?: Profile;
+  messages?: StoredMessage[];
+  requiredFields?: ScreeningFieldId[];
+  seenRequiredFields?: string[];
+  cvUrl?: string;
+  cadenceSalt?: number;
 }) {
   startRun({
     id: input.runId,
@@ -159,5 +526,28 @@ export async function runInboundMessage(input: {
     channel: input.channel,
     candidateId: input.candidateId,
     runId: input.runId,
+    profile: input.profile ?? { attempts: {} },
+    messages: input.messages ?? [],
+    requiredFields: normalizeRequiredFields(input.requiredFields),
+    seenRequiredFields: input.seenRequiredFields ?? [],
+    cvUrl: input.cvUrl,
+    cadenceSalt: input.cadenceSalt ?? 7,
+    extractedFields: [],
+    reqDelta: [],
+    confirmStage: "none",
+    humanizeRetries: 0,
   });
+}
+
+/** Keep chooseRoute for unit tests / compatibility. */
+export type ComplexityRoute = "fast" | "smart";
+const COMPLEX_HINT =
+  /\b(negoci\w*|salari\w*|oferta|contrato|legal|explic\w*|por\s+qu[eé]|compar\w*|estrateg\w*|plan\w*|analy[sz]\w*|explain|why|complex|thinking)\b/i;
+
+export function chooseRoute(text: string): ComplexityRoute {
+  const trimmed = text.trim();
+  if (trimmed.length > 280) return "smart";
+  if (COMPLEX_HINT.test(trimmed)) return "smart";
+  if ((trimmed.match(/[?.!]/g) || []).length >= 3) return "smart";
+  return "fast";
 }

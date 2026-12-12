@@ -60,7 +60,7 @@ export function createBridgeServer({ manager, token, port, host = "0.0.0.0" }) {
     }
 
     const sessionMatch = path.match(
-      /^\/sessions\/([^/]+)(?:\/(status|qr|qr\.json|pair|conversations|send|logout))?$/,
+      /^\/sessions\/([^/]+)(?:\/(status|qr|qr\.json|pair|conversations|send|presence|logout))?$/,
     );
     if (!sessionMatch) {
       res.writeHead(404, { "content-type": "application/json" });
@@ -136,6 +136,15 @@ ${img}
         const body = await readBody(req);
         const text = body.body ?? body.text;
         const result = await manager.send(recruiterId, body.to, text);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify(result));
+        return;
+      }
+
+      if (action === "presence" && req.method === "POST") {
+        const body = await readBody(req);
+        const state = body.state ?? body.presence ?? "composing";
+        const result = await manager.presence(recruiterId, body.to, state);
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(result));
         return;

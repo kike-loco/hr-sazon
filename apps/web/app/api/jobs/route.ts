@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { readSession } from "@/lib/auth";
+import { isJobStatus } from "@/lib/jobs";
 import { createJob, listJobs } from "@/lib/jobs-store";
 
 export async function GET() {
@@ -20,6 +21,7 @@ export async function POST(request: Request) {
     location?: string;
     employmentType?: string;
     notes?: string;
+    status?: string;
   };
   const job = await createJob({
     title: typeof body.title === "string" ? body.title : "",
@@ -28,6 +30,7 @@ export async function POST(request: Request) {
     location: typeof body.location === "string" ? body.location : "",
     employmentType: typeof body.employmentType === "string" ? body.employmentType : "",
     notes: typeof body.notes === "string" ? body.notes : "",
+    status: isJobStatus(body.status) ? body.status : "open",
   });
   if (!job) return NextResponse.json({ error: "fields" }, { status: 400 });
   return NextResponse.json({ job }, { status: 201 });

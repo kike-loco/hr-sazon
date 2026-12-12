@@ -3,9 +3,16 @@ import { createServer, request as httpRequest, type IncomingMessage, type Server
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { runTurn, type Candidate, type Cadence, type TurnTrace } from "@sazon/screening";
+import {
+  normalizeRequiredFields,
+  runTurn,
+  type Candidate,
+  type Cadence,
+  type ScreeningFieldId,
+  type TurnTrace,
+} from "@sazon/screening";
 import { createRunId } from "./runs.ts";
-import { runInboundMessage } from "./inbound-graph.ts";
+import { planInboundCadence, runInboundMessage } from "./inbound-graph.ts";
 
 const port = Number(process.env.PORT ?? 4111);
 const apiPort = Number(process.env.LANGGRAPH_API_PORT ?? 2024);
@@ -198,17 +205,21 @@ createServer(async (req, res) => {
         origin?: string;
         channel?: string;
         skipReply?: boolean;
+        jobRequiredFields?: ScreeningFieldId[];
       }>(req);
 
       const runId = createRunId();
       let reply = "";
+      let cadence: Cadence = cadenceFromReply("");
+      let confirmStage = "none";
       let trace: TurnTrace = {
-        steps: ["ingest", "route_complexity", "llm", "finalize"],
+        steps: ["ingest", "prompt_guard", "gap_fast", "humanize_smart", "finalize"],
         tools: ["freellmapi"],
         revisions: 0,
         intent: "ask",
       };
       let graphError: string | undefined;
+      let nextCandidate = body.candidate;
 
       try {
         const graphState = await runInboundMessage({
@@ -216,38 +227,62 @@ createServer(async (req, res) => {
           channel: body.channel ?? body.candidate.channel,
           candidateId: body.candidate.id,
           runId,
+          profile: body.candidate.profile,
+          messages: body.candidate.messages,
+          requiredFields: body.jobRequiredFields ?? normalizeRequiredFields([]),
+          seenRequiredFields: body.candidate.seenRequiredFields,
+          cvUrl: body.candidate.cvUrl,
+          cadenceSalt: body.candidate.cadenceSalt,
         });
         reply = graphState.reply?.trim() || "";
         graphError = graphState.error;
-        if (graphState.route) {
-          trace = {
-            ...trace,
-            steps: [
-              "ingest",
-              "route_complexity",
-              graphState.route === "smart" ? "llm_smart" : "llm_fast",
-              "finalize",
-            ],
-            tools: ["freellmapi", graphState.model ?? graphState.route],
-          };
-        }
+        confirmStage = graphState.confirmStage ?? "none";
+        cadence = graphState.cadence ?? planInboundCadence(reply, body.candidate.cadenceSalt ?? 7);
+        nextCandidate = {
+          ...body.candidate,
+          profile: graphState.profile ?? body.candidate.profile,
+          seenRequiredFields: graphState.seenRequiredFieldsNext ?? body.candidate.seenRequiredFields,
+        };
+        trace = {
+          ...trace,
+          steps: [
+            "ingest",
+            "prompt_guard",
+            "confirm_extract",
+            "gap_fast",
+            "req_delta_check",
+            String(confirmStage),
+            "humanize_smart",
+            "ai_scan",
+            "finalize",
+          ],
+          tools: ["freellmapi", graphState.model ?? "smart"],
+          revisions: graphState.humanizeRetries ?? 0,
+          intent:
+            confirmStage === "refuse"
+              ? "guard"
+              : confirmStage === "extract"
+                ? "confirm"
+                : "ask",
+        };
       } catch (error) {
         graphError = error instanceof Error ? error.message : "graph_failed";
       }
 
       if (body.skipReply) {
         json(res, 200, {
-          candidate: body.candidate,
-          cadence: cadenceFromReply(reply || ""),
+          candidate: nextCandidate,
+          cadence,
           trace,
           runId,
           reply: reply || undefined,
+          confirmStage,
           graphError,
         }, req);
         return;
       }
 
-      if (!reply || graphError) {
+      if (!reply || (graphError && !reply)) {
         const fallback = runTurn(
           body.candidate,
           body.text,
@@ -267,14 +302,15 @@ createServer(async (req, res) => {
         return;
       }
 
-      const next = appendTurnMessages(body.candidate, body.text, reply);
+      const next = appendTurnMessages(nextCandidate, body.text, reply);
 
       json(res, 200, {
         candidate: next,
-        cadence: cadenceFromReply(reply),
+        cadence,
         trace,
         runId,
         reply,
+        confirmStage,
       }, req);
     } catch {
       json(res, 400, { error: "bad_request" }, req);

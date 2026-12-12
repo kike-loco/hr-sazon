@@ -219,6 +219,8 @@ export type Candidate = {
   emotion: Emotion;
   nudgeSent: boolean;
   manualReason?: string;
+  /** Last job.requiredFields snapshot acknowledged after a successful turn. */
+  seenRequiredFields?: string[];
   createdAt: string;
   updatedAt: string;
 };
@@ -235,6 +237,117 @@ export const FIELDS = [
   "startDate",
   "noticePeriodDays",
 ] as const;
+
+/** Job/admin screening field ids (first/last always required). */
+export const SCREENING_FIELD_IDS = [
+  "firstName",
+  "lastName",
+  "email",
+  "hasLicense",
+  "idDocumentType",
+  "city",
+  "availability",
+  "schedule",
+  "experience",
+  "startDate",
+  "noticePeriodDays",
+  "cv",
+] as const;
+
+export type ScreeningFieldId = (typeof SCREENING_FIELD_IDS)[number];
+
+export const LOCKED_REQUIRED_FIELDS: readonly ScreeningFieldId[] = ["firstName", "lastName"];
+
+export function isScreeningFieldId(value: unknown): value is ScreeningFieldId {
+  return typeof value === "string" && (SCREENING_FIELD_IDS as readonly string[]).includes(value);
+}
+
+/** Normalize job requiredFields: always includes firstName+lastName; drops unknowns. */
+export function normalizeRequiredFields(raw: unknown): ScreeningFieldId[] {
+  const fromInput = Array.isArray(raw)
+    ? raw.filter(isScreeningFieldId)
+    : [];
+  const set = new Set<ScreeningFieldId>([...LOCKED_REQUIRED_FIELDS, ...fromInput]);
+  return SCREENING_FIELD_IDS.filter((id) => set.has(id));
+}
+
+export function fieldLabelEs(field: ScreeningFieldId): string {
+  const labels: Record<ScreeningFieldId, string> = {
+    firstName: "nombre",
+    lastName: "apellido",
+    email: "correo",
+    hasLicense: "licencia",
+    idDocumentType: "tipo de identificación",
+    city: "ciudad",
+    availability: "disponibilidad",
+    schedule: "horario",
+    experience: "experiencia",
+    startDate: "fecha de inicio",
+    noticePeriodDays: "días de aviso",
+    cv: "CV",
+  };
+  return labels[field];
+}
+
+function hasScreeningField(profile: Profile, field: ScreeningFieldId, cvUrl?: string): boolean {
+  const skip = new Set(profile.skipped ?? []);
+  switch (field) {
+    case "firstName":
+      return Boolean(profile.firstName?.trim() || splitFullName(profile.fullName ?? "").firstName);
+    case "lastName":
+      return Boolean(profile.lastName?.trim() || splitFullName(profile.fullName ?? "").lastName);
+    case "email":
+      return Boolean(profile.email?.trim());
+    case "hasLicense":
+      return skip.has("hasLicense") || profile.hasLicense !== undefined;
+    case "idDocumentType":
+      return Boolean(profile.idDocumentType);
+    case "city":
+      return skip.has("city") || Boolean(profile.city);
+    case "availability":
+      return skip.has("availability") || Boolean(profile.availability);
+    case "schedule":
+      return skip.has("schedule") || Boolean(profile.schedule);
+    case "experience":
+      return skip.has("experience") || profile.experienceYears !== undefined;
+    case "startDate":
+      return skip.has("startDate") || Boolean(profile.startDate);
+    case "noticePeriodDays":
+      return profile.noticePeriodDays !== undefined;
+    case "cv":
+      return Boolean(cvUrl?.trim());
+    default:
+      return true;
+  }
+}
+
+/** First missing required field for the job (or null if complete). */
+export function missingRequired(
+  profile: Profile,
+  requiredFields: ScreeningFieldId[],
+  cvUrl?: string,
+): ScreeningFieldId | null {
+  const fields = normalizeRequiredFields(requiredFields);
+  for (const field of fields) {
+    if (!hasScreeningField(profile, field, cvUrl)) return field;
+  }
+  return null;
+}
+
+/**
+ * Newly required fields vs last snapshot the candidate has "seen".
+ * Empty/undefined seen = first contact (no delta copy); snapshot is written on finalize.
+ */
+export function requiredFieldsDelta(
+  requiredFields: ScreeningFieldId[],
+  seenRequiredFields: string[] | undefined,
+): ScreeningFieldId[] {
+  const seenList = (seenRequiredFields ?? []).filter(isScreeningFieldId);
+  if (seenList.length === 0) return [];
+  const required = normalizeRequiredFields(requiredFields);
+  const seen = new Set(seenList);
+  return required.filter((field) => !seen.has(field));
+}
 
 const PLATFORMS: Record<string, string> = {
   glovo: "Glovo",

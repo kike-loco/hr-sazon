@@ -138,6 +138,9 @@
       "on_hold": "On hold"
     },
     "notes": "Notes",
+    "requiredFields": "Required documents / fields",
+    "requiredFieldsHint": "First and last name are always on. The rest are asked in chat when missing.",
+    "requiredLocked": "locked",
     "fieldsRequired": "Title, JD link, and contact are required.",
     "saved": "Job saved.",
     "saveError": "Could not save the job. Try again.",

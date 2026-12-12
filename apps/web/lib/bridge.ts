@@ -152,3 +152,46 @@ export async function bridgeSend(
   }
   return true;
 }
+
+export type BridgePresenceState = "composing" | "paused" | "available" | "unavailable";
+
+export async function bridgePresence(
+  recruiterId: string,
+  to: string,
+  state: BridgePresenceState = "composing",
+): Promise<boolean> {
+  const url = base();
+  if (!url || !recruiterId) return false;
+  const response = await bridgeFetch(sessionPath(recruiterId, "/presence"), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ to, state }),
+  });
+  if (!response?.ok) return false;
+  return true;
+}
+
+/** think → composing refresh (~4s) → paused → send. Caps match agent cadence. */
+export async function bridgeSendWithCadence(
+  recruiterId: string,
+  to: string,
+  text: string,
+  cadence: { thinkMs?: number; typeMs?: number },
+): Promise<boolean> {
+  const thinkMs = Math.min(30_000, Math.max(0, cadence.thinkMs ?? 0));
+  const typeMs = Math.min(12_000, Math.max(0, cadence.typeMs ?? 0));
+  if (thinkMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, thinkMs));
+  }
+  if (typeMs > 0) {
+    const started = Date.now();
+    while (Date.now() - started < typeMs) {
+      await bridgePresence(recruiterId, to, "composing");
+      const remaining = typeMs - (Date.now() - started);
+      if (remaining <= 0) break;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(4_000, remaining)));
+    }
+    await bridgePresence(recruiterId, to, "paused");
+  }
+  return bridgeSend(recruiterId, to, text);
+}

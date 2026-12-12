@@ -138,6 +138,9 @@
       "on_hold": "En pausa"
     },
     "notes": "Notas",
+    "requiredFields": "Documentos / campos requeridos",
+    "requiredFieldsHint": "Nombre y apellido siempre. El resto se pide en el chat cuando falten.",
+    "requiredLocked": "fijo",
     "fieldsRequired": "Título, enlace JD y contacto son obligatorios.",
     "saved": "Job guardado.",
     "saveError": "No se pudo guardar el job. Inténtalo de nuevo.",

@@ -1,22 +1,33 @@
 # Prod live — https://hr-sazon.raggen.ai/
 
-Fecha: 2026-12-12 (re-probed after LangSmith key wiring)
+Fecha: 2026-12-12 (inbound complex graph + WA cadence)
 
 ## Estado: **UP**
 
 | Check | Resultado (probed) |
 |-------|-----------|
-| `/lg/ok` + Origin Studio | 200, **una** `Access-Control-Allow-Origin: https://smith.langchain.com` |
-| `/lg/info` flags | `langsmith: true` (was `false` before key) |
-| Studio UI | Graph **inbound** visible; assistant id present |
-| `http://smith.langchain.com/...` | 301 → https (avoid; use https) |
+| `/lg/ok` + Origin Studio | 200, `Access-Control-Allow-Origin: https://smith.langchain.com` |
+| Assistants | `graph_id: inbound` |
+| Studio graph nodes | Visible (`ingest`…`finalize`, confirm/humanize/ai_scan/cadence) |
+| Studio UI | https://smith.langchain.com/studio/?baseUrl=https://hr-sazon.raggen.ai/lg |
 | `/graph` sin sesión | 307 → `/login` |
-| Banner `LANGSMITH_API_KEY` | Resuelto: PAT `hr-assist-prod` en host `.env` + Vercel; `langgraph` recreado |
+
+## Matriz inbound (probed)
+
+| ID | Resultado | Snippet observado |
+|----|-----------|-------------------|
+| V1 local | PASS | greet/ask nombre; `thinkMs` ≤ 30s |
+| V1 prod `/turn` | PASS | `confirmStage=ask` · `¿me pasas tu nombre?` · think=5309 |
+| V2–V3,V6–V8 local | PASS | confirm extract / status_ok / ask / refuse |
+| V4 | PASS | `Job.requiredFields` + jobs UI checkboxes (first/last locked) |
+| V5 local+prod | PASS | `req_delta` · `acabo de darme cuenta… pide tu CV` |
+| V7 | PASS | uncheck licencia → no pide licencia |
+| V8 prod | PASS | `refuse` safe phrase |
+| V9 deploy | PASS | compose rebuild web/langgraph/wa; `/lg/ok` 200; nodes listed |
+| cadence | PASS | `thinkMs` ∈ [2s,30s]; bridge `/presence` composing/paused |
 
 ## Notas
 
-- Host `:4111` = litiger-mastra. HR Agent Server: `127.0.0.1:4113→4111`, Caddy `/lg*`.
-- CORS solo en el Agent Server (no duplicar en Caddy).
-- Studio allowlist: añadir `hr-sazon.raggen.ai` una vez por workspace/browser.
-- Org LangSmith Personal termina en `…34b728b8f6d4`. Key en `/opt/hr-assist/.env` (`LANGSMITH_API_KEY`, `LANGSMITH_TRACING=true`) y Vercel project `hr-sazon` (sensitive). No committear `.env`.
-- Studio: https://smith.langchain.com/studio/?baseUrl=https://hr-sazon.raggen.ai/lg
+- Auto-reply WA on: `receiveWhatsAppMessage` usa `/turn` + `bridgeSendWithCadence` (think → composing ~4s → paused → send).
+- `seenRequiredFields` vacío = primer contacto (sin copy de delta); snapshot al finalize.
+- Host `:4111` = litiger-mastra. HR Agent: `127.0.0.1:4113→4111`, Caddy `/lg*`.

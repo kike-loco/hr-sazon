@@ -1,11 +1,20 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { isJob, sortJobs, type Job } from "@/lib/jobs";
+import {
+  hydrateJob,
+  isJobStatus,
+  LOCKED_REQUIRED_FIELDS,
+  normalizeRequiredFields,
+  sortJobs,
+  type Job,
+  type JobStatus,
+  type ScreeningFieldId,
+} from "@/lib/jobs";
 
-export type { Job };
+export type { Job, JobStatus, ScreeningFieldId };
 
-type JobsBoard = { jobs: Job[] };
+type JobsBoard = { jobs: unknown[] };
 
 const file = resolve(process.env.JOBS_PATH ?? "data/jobs.json");
 
@@ -17,7 +26,7 @@ function readDisk(): Job[] {
   try {
     const body = JSON.parse(readFileSync(file, "utf8")) as JobsBoard;
     if (!Array.isArray(body.jobs)) return [];
-    return body.jobs.filter(isJob);
+    return body.jobs.map(hydrateJob).filter((row): row is Job => row !== null);
   } catch {
     return [];
   }
@@ -35,17 +44,31 @@ export type JobInput = {
   location?: string;
   employmentType?: string;
   notes?: string;
+  status?: JobStatus;
+  requiredFields?: ScreeningFieldId[];
 };
 
-function normalize(input: JobInput): Omit<Job, "id" | "updatedAt"> {
+type JobFields = Omit<Job, "id" | "updatedAt">;
+
+function normalize(
+  input: JobInput,
+  statusFallback: JobStatus = "open",
+  requiredFallback: ScreeningFieldId[] = [...LOCKED_REQUIRED_FIELDS],
+): JobFields | null {
+  const title = input.title.trim();
+  const jdUrl = input.jdUrl.trim();
+  const contact = input.contact.trim();
+  if (!title || !jdUrl || !contact) return null;
+  const status = isJobStatus(input.status) ? input.status : statusFallback;
   return {
-    title: input.title.trim(),
-    jdUrl: input.jdUrl.trim(),
-    contact: input.contact.trim(),
+    title,
+    jdUrl,
+    contact,
     location: (input.location ?? "").trim(),
     employmentType: (input.employmentType ?? "").trim(),
     notes: (input.notes ?? "").trim(),
-    status: "open",
+    status,
+    requiredFields: normalizeRequiredFields(input.requiredFields ?? requiredFallback),
   };
 }
 
@@ -58,8 +81,8 @@ export async function getJob(id: string): Promise<Job | null> {
 }
 
 export async function createJob(input: JobInput): Promise<Job | null> {
-  const fields = normalize(input);
-  if (!fields.title || !fields.jdUrl || !fields.contact) return null;
+  const fields = normalize(input, "open");
+  if (!fields) return null;
   const row: Job = {
     id: randomUUID(),
     ...fields,
@@ -79,19 +102,44 @@ export async function updateJob(
   const index = all.findIndex((row) => row.id === id);
   if (index < 0) return null;
   const current = all[index]!;
-  const merged = normalize({
-    title: typeof patch.title === "string" ? patch.title : current.title,
-    jdUrl: typeof patch.jdUrl === "string" ? patch.jdUrl : current.jdUrl,
-    contact: typeof patch.contact === "string" ? patch.contact : current.contact,
-    location: typeof patch.location === "string" ? patch.location : current.location,
-    employmentType:
-      typeof patch.employmentType === "string" ? patch.employmentType : current.employmentType,
-    notes: typeof patch.notes === "string" ? patch.notes : current.notes,
-  });
-  if (!merged.title || !merged.jdUrl || !merged.contact) return null;
+  const fields = normalize(
+    {
+      title: typeof patch.title === "string" ? patch.title : current.title,
+      jdUrl: typeof patch.jdUrl === "string" ? patch.jdUrl : current.jdUrl,
+      contact: typeof patch.contact === "string" ? patch.contact : current.contact,
+      location: typeof patch.location === "string" ? patch.location : current.location,
+      employmentType:
+        typeof patch.employmentType === "string" ? patch.employmentType : current.employmentType,
+      notes: typeof patch.notes === "string" ? patch.notes : current.notes,
+      status: isJobStatus(patch.status) ? patch.status : current.status,
+      requiredFields: Array.isArray(patch.requiredFields)
+        ? patch.requiredFields
+        : current.requiredFields,
+    },
+    current.status,
+    current.requiredFields,
+  );
+  if (!fields) return null;
   const next: Job = {
     ...current,
-    ...merged,
+    ...fields,
+    updatedAt: new Date().toISOString(),
+  };
+  all[index] = next;
+  writeDisk(all);
+  return next;
+}
+
+/** Mark a job filled (no longer assignable) after a linked hire. */
+export async function markJobFilled(id: string): Promise<Job | null> {
+  const all = readDisk();
+  const index = all.findIndex((row) => row.id === id);
+  if (index < 0) return null;
+  const current = all[index]!;
+  if (current.status === "filled") return current;
+  const next: Job = {
+    ...current,
+    status: "filled",
     updatedAt: new Date().toISOString(),
   };
   all[index] = next;
