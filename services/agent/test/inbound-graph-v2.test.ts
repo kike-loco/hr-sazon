@@ -129,6 +129,48 @@ test("V8 injection hits refuse", async () => {
   assert.equal(scan.pass, true);
 });
 
+test("screenshot path: status then Enrique asks apellido not nombre loop", async () => {
+  const runId = createRunId();
+  const base = {
+    channel: "whatsapp" as const,
+    profile: { attempts: {} },
+    requiredFields: ["firstName", "lastName"] as const,
+    seenRequiredFields: ["firstName", "lastName"],
+    cadenceSalt: 11,
+  };
+  const s1 = await runInboundMessage({ ...base, text: "hola", runId: createRunId() });
+  assert.match(s1.reply!.toLowerCase(), /nombre|apellido|hola/);
+
+  const profileAfterGap = s1.profile ?? { attempts: {} };
+  const messages = [
+    { role: "user" as const, body: "hola", at: new Date().toISOString() },
+    { role: "assistant" as const, body: s1.reply ?? "", at: new Date().toISOString() },
+  ];
+  const s2 = await runInboundMessage({
+    ...base,
+    text: "¿cómo va mi proceso?",
+    runId: createRunId(),
+    profile: profileAfterGap,
+    messages,
+  });
+  assert.notEqual(s2.confirmStage, "status_ok");
+
+  const s3 = await runInboundMessage({
+    ...base,
+    text: "Enrique",
+    runId: createRunId(),
+    profile: s2.profile ?? profileAfterGap,
+    messages: [
+      ...messages,
+      { role: "user", body: "¿cómo va mi proceso?", at: new Date().toISOString() },
+      { role: "assistant", body: s2.reply ?? "", at: new Date().toISOString() },
+    ],
+  });
+  assert.equal(s3.profile?.firstName, "Enrique");
+  assert.match(s3.reply!.toLowerCase(), /apellido/);
+  assert.doesNotMatch(s3.reply!.toLowerCase(), /¿me pasas tu nombre\?/);
+});
+
 test("re-greets after long silence (>10h)", async () => {
   const oldAt = new Date(Date.now() - 11 * 3_600_000).toISOString();
   const state = await runInboundMessage({

@@ -499,6 +499,24 @@ function grabName(text: string): string | undefined {
   return undefined;
 }
 
+function capitalizeNamePart(part: string): string {
+  return part[0].toUpperCase() + part.slice(1);
+}
+
+function looksLikeNameToken(text: string): string | undefined {
+  const clean = text.trim().replace(/[.!]+$/g, "");
+  if (clean.length > 32 || /[?]|\d|https?:/.test(clean)) return undefined;
+  if (/licencia|carnet|tengo|estoy|hola|ignore|prompt|proceso|estatus|novedad/.test(fold(clean))) {
+    return undefined;
+  }
+  const parts = clean.split(/\s+/);
+  if (parts.length !== 1) return undefined;
+  if (!/^[\p{L}'’-]{2,}$/u.test(parts[0])) return undefined;
+  const folded = fold(clean);
+  if (LOCATIONS.some((location) => location.aliases.includes(folded))) return undefined;
+  return capitalizeNamePart(parts[0]);
+}
+
 function looksLikeName(text: string): string | undefined {
   const clean = text.trim().replace(/[.!]+$/g, "");
   if (clean.length > 48 || /[?]|\d|https?:/.test(clean)) return undefined;
@@ -510,7 +528,7 @@ function looksLikeName(text: string): string | undefined {
   if (matchZone(folded) && parts.length <= 2 && LOCATIONS.some((location) => location.aliases.includes(folded))) {
     return undefined;
   }
-  return parts.map((part) => part[0].toUpperCase() + part.slice(1)).join(" ");
+  return parts.map((part) => capitalizeNamePart(part)).join(" ");
 }
 
 function licenseFrom(text: string): boolean | undefined {
@@ -568,14 +586,62 @@ export function extractPatch(text: string, now: Date, awaiting: string): Patch {
   const recognized: string[] = [];
   const patch: Patch = { recognized };
   const lead = text.split(/[,.]/)[0] ?? text;
-  const name = grabName(text) ?? looksLikeName(lead) ?? (awaiting === "fullName" ? looksLikeName(text) : undefined);
-  if (name) {
-    patch.fullName = name;
-    const parts = splitFullName(name);
+  const grabbed = grabName(text);
+  if (grabbed) {
+    const parts = splitFullName(grabbed);
     if (parts.firstName) patch.firstName = parts.firstName;
     if (parts.lastName) patch.lastName = parts.lastName;
-    recognized.push("fullName");
+    patch.fullName = grabbed;
+    recognized.push("fullName", "firstName", "lastName");
+  } else if (awaiting === "firstName") {
+    const token =
+      looksLikeNameToken(lead)
+      ?? looksLikeNameToken(text)
+      ?? looksLikeName(lead)
+      ?? looksLikeName(text);
+    if (token) {
+      if (token.includes(" ")) {
+        const parts = splitFullName(token);
+        if (parts.firstName) patch.firstName = parts.firstName;
+        if (parts.lastName) patch.lastName = parts.lastName;
+        patch.fullName = token;
+        recognized.push("fullName", "firstName", "lastName");
+      } else {
+        patch.firstName = token;
+        recognized.push("firstName");
+      }
+    }
+  } else if (awaiting === "lastName") {
+    const token = looksLikeNameToken(lead) ?? looksLikeNameToken(text);
+    if (token) {
+      patch.lastName = token;
+      recognized.push("lastName");
+    } else {
+      const multi = looksLikeName(lead) ?? looksLikeName(text);
+      if (multi) {
+        const parts = splitFullName(multi);
+        if (parts.lastName) {
+          patch.lastName = parts.lastName;
+          if (parts.firstName) patch.firstName = parts.firstName;
+          patch.fullName = multi;
+          recognized.push("lastName", "firstName", "fullName");
+        }
+      }
+    }
+  } else {
+    const name =
+      looksLikeName(lead)
+      ?? (awaiting === "fullName" ? looksLikeName(text) : undefined);
+    if (name) {
+      patch.fullName = name;
+      const parts = splitFullName(name);
+      if (parts.firstName) patch.firstName = parts.firstName;
+      if (parts.lastName) patch.lastName = parts.lastName;
+      recognized.push("fullName");
+    }
   }
+  const composed = composeFullName(patch.firstName, patch.lastName);
+  if (composed) patch.fullName = composed;
   const license = licenseFrom(text);
   if (license !== undefined && (awaiting === "hasLicense" || /licen|carnet/.test(fold(text)) || /^(si|no|yes|nope)$/.test(fold(text)))) {
     patch.hasLicense = license;

@@ -1,6 +1,7 @@
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import {
+  composeFullName,
   extractPatch,
   fieldLabelEs,
   missingRequired,
@@ -95,22 +96,47 @@ function isStatusAsk(text: string): boolean {
   );
 }
 
-function applyExtractedToProfile(profile: Profile, text: string): {
+function userTextAnswersField(text: string, field: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  if (field === "firstName" || field === "lastName" || field === "fullName") {
+    const patch = extractPatch(t, new Date(), field);
+    return patch.recognized.some((f) => f === field || f === "firstName" || f === "lastName" || f === "fullName");
+  }
+  return false;
+}
+
+function applyExtractedToProfile(
+  profile: Profile,
+  text: string,
+  requiredFields: ScreeningFieldId[],
+): {
   profile: Profile;
   fields: string[];
   note?: string;
 } {
-  const awaiting = "fullName";
+  const missing = missingRequired(profile, requiredFields);
+  const awaiting = missing ?? "fullName";
   const patch = extractPatch(text, new Date(), awaiting);
   const next: Profile = { ...profile, attempts: { ...profile.attempts } };
-  const fields: string[] = [...patch.recognized];
-  if (patch.fullName) {
-    const split = splitFullName(patch.fullName);
-    next.fullName = patch.fullName;
-    if (split.firstName) next.firstName = split.firstName;
-    if (split.lastName) next.lastName = split.lastName;
-    fields.push("fullName", "firstName", "lastName");
+  const fields: string[] = [];
+  if (patch.firstName && !next.firstName) {
+    next.firstName = patch.firstName;
+    fields.push("firstName");
   }
+  if (patch.lastName && !next.lastName) {
+    next.lastName = patch.lastName;
+    fields.push("lastName");
+  }
+  if (patch.fullName) {
+    next.fullName = patch.fullName;
+    const split = splitFullName(patch.fullName);
+    if (split.firstName && !next.firstName) next.firstName = split.firstName;
+    if (split.lastName && !next.lastName) next.lastName = split.lastName;
+    if (!fields.includes("fullName")) fields.push("fullName");
+  }
+  const composed = composeFullName(next.firstName, next.lastName);
+  if (composed) next.fullName = composed;
   if (patch.hasLicense !== undefined) {
     next.hasLicense = patch.hasLicense;
     fields.push("hasLicense");
@@ -139,7 +165,7 @@ function applyExtractedToProfile(profile: Profile, text: string): {
     next.email = patch.email;
     fields.push("email");
   }
-  const uniq = [...new Set(fields.filter(Boolean))];
+  const uniq = [...new Set([...fields, ...patch.recognized].filter(Boolean))];
   const note =
     uniq.length > 0
       ? `perfecto, me quedo con eso`
@@ -211,7 +237,11 @@ async function mergeContextNode(state: S) {
 
 async function extractPatchFastNode(state: S) {
   appendNode(state.runId, "extract_patch_fast", "rules");
-  const applied = applyExtractedToProfile(state.profile ?? { attempts: {} }, state.input);
+  const applied = applyExtractedToProfile(
+    state.profile ?? { attempts: {} },
+    state.input,
+    normalizeRequiredFields(state.requiredFields ?? []),
+  );
   return {
     profile: applied.profile,
     extractedFields: applied.fields,
@@ -277,9 +307,18 @@ async function confirmReqDeltaNode(state: S) {
 
 async function draftAskNode(state: S) {
   const field = state.missing;
-  const label = field ? fieldLabelEs(field) : "dato";
+  let label = field ? fieldLabelEs(field) : "dato";
+  const profile = state.profile ?? { attempts: {} };
+  if (field && userTextAnswersField(state.input, field)) {
+    const fallback = field === "firstName" && profile.firstName ? "apellido" : field === "lastName" ? "apellido" : label;
+    label = fallback;
+  }
   const prefix = state.confirmNote ? `${state.confirmNote}. ` : "";
-  const draft = withReGreetPrefix(`${prefix}¿me pasas tu ${label}?`, Boolean(state.reGreet));
+  const question =
+    field && profile.firstName && !profile.lastName && field === "lastName"
+      ? `${prefix}¿me pasas tu apellido?`
+      : `${prefix}¿me pasas tu ${label}?`;
+  const draft = withReGreetPrefix(question, Boolean(state.reGreet));
   appendNode(state.runId, "draft_ask", field ?? "");
   return { draft, confirmStage: "ask" as ConfirmStage };
 }
