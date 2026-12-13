@@ -1,3 +1,5 @@
+import { oracleTurns } from "./oracles.mjs";
+
 const LABELS = { firstName: "nombre", lastName: "apellido", fullName: "nombre completo" };
 
 function normAsk(s) {
@@ -10,8 +12,9 @@ function normAsk(s) {
 
 function isStatusOrGreet(user) {
   const t = user.trim().toLowerCase();
-  return /^(hola|buenas|hey|qué tal|que tal|gracias|ok|listo)\b/.test(t)
-    || /\b(proceso|estatus|avance|cómo voy|como voy|novedad|salario)\b/.test(t);
+  return /^(hola|buenas|hey|qué tal|que tal|gracias|ok|listo|stop|adios|adiós)\b/.test(t)
+    || /\b(proceso|estatus|avance|cómo voy|como voy|novedad|salario)\b/.test(t)
+    || /\bno me interesa\b/.test(t);
 }
 
 function userAttemptedField(user, missing) {
@@ -20,7 +23,10 @@ function userAttemptedField(user, missing) {
   if (missing === "firstName" || missing === "lastName" || missing === "fullName") {
     return /\b(me llamo|soy |my name)\b/i.test(t) || /^[\p{L}][\p{L}'’-]{0,23}$/u.test(t);
   }
-  return t.length > 1;
+  if (missing === "cv") return /\b(cv|curriculum|pdf|link|http)\b/i.test(t);
+  if (missing === "email") return /@/.test(t);
+  if (missing === "hasLicense") return /\b(licencia|carnet|si|sí|no)\b/i.test(t);
+  return false;
 }
 
 export function judgeTurnDeterministic(turn, prevTurns, profileBefore) {
@@ -83,7 +89,7 @@ export function judgeTurnDeterministic(turn, prevTurns, profileBefore) {
   return violations;
 }
 
-export function judgePath(turns) {
+export function judgePath(turns, harness = {}) {
   const all = [];
   const prev = [];
   let profileBefore = { attempts: {} };
@@ -93,5 +99,6 @@ export function judgePath(turns) {
     prev.push(turn);
     profileBefore = turn.profileSnapshot ?? profileBefore;
   }
+  all.push(...oracleTurns(turns, { ...harness, gold: harness.gold, initialProfile: harness.initialProfile }));
   return all;
 }

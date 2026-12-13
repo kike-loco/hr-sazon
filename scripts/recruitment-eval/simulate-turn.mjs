@@ -19,12 +19,14 @@ function parseArgs() {
     round: 1,
     sample: "sample-200.jsonl",
     http: false,
+    humanize: "off",
   };
   for (let i = 2; i < process.argv.length; i += 1) {
     if (process.argv[i] === "--dir") out.dir = process.argv[++i];
     if (process.argv[i] === "--round") out.round = Number(process.argv[++i]);
     if (process.argv[i] === "--sample") out.sample = process.argv[++i];
     if (process.argv[i] === "--http") out.http = true;
+    if (process.argv[i] === "--humanize") out.humanize = process.argv[++i];
   }
   return out;
 }
@@ -38,52 +40,96 @@ async function readJsonl(path) {
   return rows;
 }
 
-async function runPath(pathDef) {
-  let profile = { attempts: {} };
-  const messages = [];
-  const turns = [];
-  const requiredFields = ["firstName", "lastName"];
-  const seenRequiredFields = ["firstName", "lastName"];
+function cloneProfile(p) {
+  return JSON.parse(JSON.stringify(p ?? { attempts: {} }));
+}
 
-  for (const userText of pathDef.userTurns) {
-    const at = new Date().toISOString();
-    messages.push({ role: "user", body: userText, at });
-    const state = await runInboundMessage({
-      runId: createRunId(),
-      text: userText,
-      channel: "whatsapp",
-      profile,
-      messages,
-      requiredFields,
-      seenRequiredFields,
-      cadenceSalt: 17,
-    });
-    const reply = state.reply ?? "";
-    const missing = missingRequired(state.profile ?? profile, requiredFields);
-    messages.push({ role: "assistant", body: reply, at: new Date().toISOString() });
-    profile = state.profile ?? profile;
-    turns.push({
-      user: userText,
-      reply,
-      confirmStage: state.confirmStage,
-      missing,
-      profileSnapshot: { ...profile },
-    });
+function withHumanize(on, fn) {
+  const savedU = process.env.FREELLMAPI_UNIFIED_KEY;
+  const savedO = process.env.OPENROUTER_API_KEY;
+  if (!on) {
+    delete process.env.FREELLMAPI_UNIFIED_KEY;
+    delete process.env.OPENROUTER_API_KEY;
   }
-  return { pathId: pathDef.id, turns, profile };
+  return Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      if (savedU !== undefined) process.env.FREELLMAPI_UNIFIED_KEY = savedU;
+      else delete process.env.FREELLMAPI_UNIFIED_KEY;
+      if (savedO !== undefined) process.env.OPENROUTER_API_KEY = savedO;
+      else delete process.env.OPENROUTER_API_KEY;
+    });
+}
+
+async function runPath(pathDef, useHumanize) {
+  const harness = pathDef.harness ?? {};
+  let profile = cloneProfile(harness.initialProfile ?? { attempts: {} });
+  const messages = [...(harness.messagesSeed ?? [])];
+  const turns = [];
+  const requiredFields = harness.requiredFields ?? ["firstName", "lastName"];
+  let seenRequiredFields = [...(harness.seenRequiredFields ?? ["firstName", "lastName"])];
+
+  return withHumanize(useHumanize, async () => {
+    for (const userText of pathDef.userTurns) {
+      const at = new Date().toISOString();
+      messages.push({ role: "user", body: userText, at });
+      const state = await runInboundMessage({
+        runId: createRunId(),
+        text: userText,
+        channel: "whatsapp",
+        profile,
+        messages,
+        requiredFields,
+        seenRequiredFields,
+        cadenceSalt: 17,
+      });
+      const reply = state.reply ?? "";
+      const missing = missingRequired(state.profile ?? profile, requiredFields, state.cvUrl);
+      messages.push({ role: "assistant", body: reply, at: new Date().toISOString() });
+      profile = cloneProfile(state.profile ?? profile);
+      if (state.seenRequiredFieldsNext) seenRequiredFields = [...state.seenRequiredFieldsNext];
+      turns.push({
+        user: userText,
+        reply,
+        confirmStage: state.confirmStage,
+        missing,
+        extractedFields: state.extractedFields ?? [],
+        profileSnapshot: cloneProfile(profile),
+      });
+    }
+    return {
+      pathId: pathDef.id,
+      gold: pathDef.gold,
+      harness,
+      humanize: useHumanize,
+      turns,
+      profile,
+    };
+  });
+}
+
+function pickHumanizeIds(paths, mode) {
+  if (mode === "on") return new Set(paths.map((p) => p.id));
+  if (mode !== "subset") return new Set();
+  const n = Math.min(30, paths.length);
+  const ids = [];
+  for (let i = 0; i < paths.length && ids.length < n; i += 7) ids.push(paths[i].id);
+  while (ids.length < n) ids.push(paths[ids.length % paths.length].id);
+  return new Set(ids);
 }
 
 async function main() {
-  const { dir, round, sample } = parseArgs();
+  const { dir, round, sample, humanize } = parseArgs();
   const samplePath = join(dir, sample);
   if (!existsSync(samplePath)) throw new Error(`missing ${samplePath}`);
   const paths = await readJsonl(samplePath);
   const roundDir = join(dir, `round-${round}`);
   mkdirSync(roundDir, { recursive: true });
+  const humanizeIds = pickHumanizeIds(paths, humanize);
 
   const results = [];
   for (const p of paths) {
-    results.push(await runPath(p));
+    results.push(await runPath(p, humanizeIds.has(p.id)));
     process.stderr.write(".");
   }
   process.stderr.write("\n");
@@ -91,7 +137,8 @@ async function main() {
     join(roundDir, "results.jsonl"),
     `${results.map((r) => JSON.stringify(r)).join("\n")}\n`,
   );
-  console.log(`simulated ${results.length} → ${join(roundDir, "results.jsonl")}`);
+  writeFileSync(join(roundDir, "humanize-ids.json"), JSON.stringify([...humanizeIds], null, 2));
+  console.log(`simulated ${results.length} (humanize ${humanizeIds.size}) → ${join(roundDir, "results.jsonl")}`);
 }
 
 main().catch((e) => {

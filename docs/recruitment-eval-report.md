@@ -1,26 +1,47 @@
 # Recruitment eval report
 
-Run dir: `.temp/recruitment-eval/fixture-run` (fixture tree; corrida real in-process sin humanize LLM).
+Harness: [`scripts/recruitment-eval/`](../scripts/recruitment-eval/). Artefactos: `.temp/recruitment-eval/` (gitignored).
 
-| Ronda | Casos | Inappropriate | % | Fixes aplicados |
-|-------|-------|---------------|---|-----------------|
-| 1 | 200 | 0 | 0.0% | single-token `firstName`, `awaiting=missing` en extract, juez anti-loop afinado |
+| Corrida | Ronda | Casos | Inappropriate | % | Notas |
+|---------|-------|-------|---------------|---|--------|
+| combinatorial (oráculos) | 1 | 200 | 0 | 0.0% | Gold V1–V8 + matriz job/perfil/hilo |
+| both (oráculos + LLM ×16) | 1 | 200 | 1 | 0.5% | 1 fallo LLM de tono en `status_only`; parse JSON del juez ya no cuenta como fail |
 
-## Violation types (ronda 1)
+## Fixes aplicados (código de producto)
 
-Ninguna tras fixes (antes del fix de juez, el tipo `repeated_question_no_progress` marcaba falsos positivos en saludo + estatus con gaps).
+- Single-token `firstName` / `lastName` y `awaiting = missing` ([`packages/screening/src/engine.ts`](../packages/screening/src/engine.ts), [`inbound-graph.ts`](../services/agent/src/inbound-graph.ts)).
+- Stopwords: saludos, opt-out, palabras función (`oye una duda` ya no es un nombre).
+- `me llamo` case-insensitive.
+- Estatus con gaps: reconoce proceso y pide **un** dato (`el proceso sigue abierto…`).
+- Pregunta de salario con gaps: ancla sueldo + un dato.
+- Saludo con gaps: `hola, soy Nuria…` + un dato.
+- `isStatusAsk` incluye `como va` / `solicitud`.
 
-## Ejemplo screenshot (path sintético)
+## Oráculos duros (0 fallos en 200)
 
-1. `hola` → pide nombre  
-2. `¿cómo va mi proceso?` → sigue en gap (no `status_ok` con perfil vacío)  
-3. `Enrique` → confirma extract + pide **apellido** (`firstName=Enrique`)  
+`no_status_ok_with_gaps`, `no_ask_field_already_set`, `req_delta_when_new_field`, `no_license_if_not_required` (GOLD-V7), `refuse_injection` (GOLD-V8), `no_markdown_list`, loop solo si hubo **intento válido** del campo.
 
-Script: `node --experimental-strip-types scripts/recruitment-eval/verify-screenshot.mjs`
+## Ejemplo screenshot
 
-## Pipeline LLM (FreeLLMAPI)
+`hola` → `¿cómo va mi proceso?` → `Enrique` pide **apellido**, no vuelve a pedir nombre.
 
-- Modelo pedido: `auto:smart` → en catálogo actual cae a **`auto:max`** con aviso explícito (`scripts/recruitment-eval/llm.mjs`).
-- Orquestación: `node scripts/recruitment-eval/run-eval-loop.mjs --dir .temp/recruitment-eval/<run-id>`
-- Fixture rápido: `--fixture` (árbol local sin API)
-- Fases: `generate-tree.mjs` → `preflight.mjs` → `diversity-sample.mjs` → `simulate-turn.mjs` → juez reglas + `llm-judge.mjs`
+`node --experimental-strip-types scripts/recruitment-eval/verify-screenshot.mjs`
+
+## Pipeline
+
+```bash
+# CI rápido (sin secretos, sin juez LLM)
+npm run eval:recruitment:ci
+
+# Matriz + árbol LLM (FreeLLMAPI auto:smart → fallback auto:max)
+npm run eval:recruitment
+```
+
+- Generación / preflight / juez: `RECRUITMENT_EVAL_MODEL` (default `auto:smart`).
+- Tope árbol: `RECRUITMENT_EVAL_MAX_PATHS`, `RECRUITMENT_EVAL_MAX_EXPAND`.
+- Juez LLM: `RECRUITMENT_EVAL_LLM_JUDGE_N` (default 80).
+- Humanize de simulación: `--humanize off|subset|on`.
+
+## Residual
+
+Path combinatorio `status_only` (varias preguntas de proceso seguidas sin dar el nombre): el grafo pide el dato faltante con copy de proceso; el juez LLM a veces marca tono repetitivo. No es `status_ok` con gaps.

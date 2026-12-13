@@ -14,12 +14,21 @@ export function classifyUserIntent(text) {
 
 export function pathFeatures(path) {
   const intents = path.userTurns.map(classifyUserIntent);
+  const h = path.harness ?? {};
+  const req = (h.requiredFields ?? []).join(",");
+  const seen = (h.seenRequiredFields ?? []).join(",");
+  const prof = h.initialProfile?.lastName ? "complete" : h.initialProfile?.firstName ? "first" : "empty";
+  const thread = (h.messagesSeed ?? []).length ? "seed" : "none";
   return {
     intents: intents.join(">"),
     len: path.userTurns.length,
     hasName: intents.includes("name"),
     hasStatus: intents.includes("status"),
     hasSalary: intents.includes("salary"),
+    req,
+    seen,
+    prof,
+    thread,
     firstHash: simpleHash(path.userTurns[0] ?? ""),
     lastHash: simpleHash(path.userTurns[path.userTurns.length - 1] ?? ""),
   };

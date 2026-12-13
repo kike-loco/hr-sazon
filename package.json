@@ -8,6 +8,8 @@
   ],
   "scripts": {
     "test": "npm test -w @sazon/screening && npm test -w @sazon/agent && npm run test:contracts -w @sazon/web",
+    "eval:recruitment": "node scripts/recruitment-eval/run-eval-loop.mjs --tier both --dir .temp/recruitment-eval/latest",
+    "eval:recruitment:ci": "node scripts/recruitment-eval/run-eval-loop.mjs --tier combinatorial --skip-llm-judge --humanize off --dir .temp/recruitment-eval/ci --max-rounds 1",
     "dev": "npm run dev -w @sazon/web",
     "build": "npm run build -w @sazon/web"
   }

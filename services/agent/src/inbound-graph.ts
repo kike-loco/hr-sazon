@@ -91,7 +91,7 @@ function contentText(content: unknown): string {
 }
 
 function isStatusAsk(text: string): boolean {
-  return /\b(estatus|status|proceso|avance|cómo\s+voy|como\s+voy|qué\s+falta|que\s+falta|novedad)\b/i.test(
+  return /\b(estatus|status|proceso|avance|cómo\s+voy|como\s+voy|cómo\s+va|como\s+va|qué\s+falta|que\s+falta|novedad|solicitud)\b/i.test(
     text,
   );
 }
@@ -314,10 +314,20 @@ async function draftAskNode(state: S) {
     label = fallback;
   }
   const prefix = state.confirmNote ? `${state.confirmNote}. ` : "";
-  const question =
+  const status = isStatusAsk(state.input);
+  const salary = /\b(salario|sueldo|pagan|pago)\b/i.test(state.input);
+  const greet = /^(hola|buenas|hey|qué\s+tal|que\s+tal)\b/i.test(state.input.trim());
+  let question =
     field && profile.firstName && !profile.lastName && field === "lastName"
       ? `${prefix}¿me pasas tu apellido?`
       : `${prefix}¿me pasas tu ${label}?`;
+  if (status && field) {
+    question = `${prefix}el proceso sigue abierto. para avanzar, ¿me pasas tu ${label}?`;
+  } else if (salary && field) {
+    question = `${prefix}el sueldo lo vemos en entrevista. para seguir, ¿me pasas tu ${label}?`;
+  } else if (greet && field) {
+    question = `hola, soy Nuria de Grupo Sazón. para seguir, ¿me pasas tu ${label}?`;
+  }
   const draft = withReGreetPrefix(question, Boolean(state.reGreet));
   appendNode(state.runId, "draft_ask", field ?? "");
   return { draft, confirmStage: "ask" as ConfirmStage };

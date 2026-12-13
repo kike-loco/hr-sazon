@@ -493,8 +493,73 @@ export function parseStart(text: string, now: Date): string | undefined {
   return undefined;
 }
 
+const NAME_STOP = new Set([
+  "hola",
+  "buenas",
+  "hey",
+  "gracias",
+  "ok",
+  "listo",
+  "adios",
+  "adiós",
+  "stop",
+  "no",
+  "me",
+  "interesa",
+  "si",
+  "sí",
+  "nop",
+  "va",
+  "bien",
+  "sigue",
+  "novedad",
+  "proceso",
+  "oye",
+  "una",
+  "duda",
+  "que",
+  "qué",
+  "tal",
+  "la",
+  "el",
+  "de",
+  "en",
+  "lo",
+  "los",
+  "las",
+  "un",
+  "para",
+  "por",
+  "con",
+  "mi",
+  "tu",
+  "su",
+  "chamba",
+  "vacante",
+  "solicitud",
+  "registro",
+  "datos",
+  "otra",
+  "vez",
+  "como",
+  "cómo",
+  "es",
+  "que",
+  "jaja",
+  "perdón",
+  "perdon",
+  "mal",
+  "teclado",
+  "escribi",
+  "escribí",
+]);
+
+function hasNameStop(parts: string[]): boolean {
+  return parts.some((part) => NAME_STOP.has(fold(part)));
+}
+
 function grabName(text: string): string | undefined {
-  const named = text.match(/(?:me llamo|my name is|soy|i am|i'm)\s+([A-Za-zÁÉÍÓÚÑáéíóúñ][\p{L}'’-]+(?:\s+[A-Za-zÁÉÍÓÚÑáéíóúñ][\p{L}'’-]+){0,3})/u);
+  const named = text.match(/(?:me llamo|my name is|soy|i am|i'm)\s+([A-Za-zÁÉÍÓÚÑáéíóúñ][\p{L}'’-]+(?:\s+[A-Za-zÁÉÍÓÚÑáéíóúñ][\p{L}'’-]+){0,3})/iu);
   if (named) return named[1].replace(/\s+/g, " ").trim();
   return undefined;
 }
@@ -506,11 +571,12 @@ function capitalizeNamePart(part: string): string {
 function looksLikeNameToken(text: string): string | undefined {
   const clean = text.trim().replace(/[.!]+$/g, "");
   if (clean.length > 32 || /[?]|\d|https?:/.test(clean)) return undefined;
-  if (/licencia|carnet|tengo|estoy|hola|ignore|prompt|proceso|estatus|novedad/.test(fold(clean))) {
+  if (/licencia|carnet|tengo|estoy|hola|buenas|ignore|prompt|proceso|estatus|novedad/.test(fold(clean))) {
     return undefined;
   }
   const parts = clean.split(/\s+/);
   if (parts.length !== 1) return undefined;
+  if (hasNameStop(parts)) return undefined;
   if (!/^[\p{L}'’-]{2,}$/u.test(parts[0])) return undefined;
   const folded = fold(clean);
   if (LOCATIONS.some((location) => location.aliases.includes(folded))) return undefined;
@@ -520,9 +586,10 @@ function looksLikeNameToken(text: string): string | undefined {
 function looksLikeName(text: string): string | undefined {
   const clean = text.trim().replace(/[.!]+$/g, "");
   if (clean.length > 48 || /[?]|\d|https?:/.test(clean)) return undefined;
-  if (/licencia|carnet|tengo|estoy|hola|ignore|prompt/.test(fold(clean))) return undefined;
+  if (/licencia|carnet|tengo|estoy|hola|buenas|ignore|prompt/.test(fold(clean))) return undefined;
   const parts = clean.split(/\s+/);
   if (parts.length < 2 || parts.length > 4) return undefined;
+  if (hasNameStop(parts)) return undefined;
   if (!parts.every((part) => /^[\p{L}'’-]+$/u.test(part))) return undefined;
   const folded = fold(clean);
   if (matchZone(folded) && parts.length <= 2 && LOCATIONS.some((location) => location.aliases.includes(folded))) {

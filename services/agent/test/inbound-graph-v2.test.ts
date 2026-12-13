@@ -129,6 +129,33 @@ test("V8 injection hits refuse", async () => {
   assert.equal(scan.pass, true);
 });
 
+test("Me llamo extracts despite capital M", async () => {
+  const state = await runInboundMessage({
+    text: "Me llamo Jasinto Pantoja",
+    runId: createRunId(),
+    profile: { attempts: {} },
+    requiredFields: ["firstName", "lastName"],
+    seenRequiredFields: ["firstName", "lastName"],
+    cadenceSalt: 13,
+  });
+  assert.equal(state.profile?.firstName, "Jasinto");
+  assert.ok(state.profile?.lastName);
+});
+
+test("status with gaps acknowledges process and asks one field", async () => {
+  const state = await runInboundMessage({
+    text: "¿cómo va mi proceso?",
+    runId: createRunId(),
+    profile: { attempts: {} },
+    requiredFields: ["firstName", "lastName"],
+    seenRequiredFields: ["firstName", "lastName"],
+    cadenceSalt: 12,
+  });
+  assert.notEqual(state.confirmStage, "status_ok");
+  assert.match(state.reply!.toLowerCase(), /proceso|avanzar|seguir/);
+  assert.match(state.reply!.toLowerCase(), /nombre/);
+});
+
 test("screenshot path: status then Enrique asks apellido not nombre loop", async () => {
   const runId = createRunId();
   const base = {

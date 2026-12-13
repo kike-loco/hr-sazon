@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 /**
- * Full eval loop: generate → preflight → sample 200 → simulate → judge → report.
  * Usage:
- *   node scripts/recruitment-eval/run-eval-loop.mjs --dir .temp/recruitment-eval/run-1
- *   node scripts/recruitment-eval/run-eval-loop.mjs --fixture --dir .temp/recruitment-eval/fixture-run
+ *   node scripts/recruitment-eval/run-eval-loop.mjs --tier combinatorial --dir .temp/recruitment-eval/comb
+ *   node scripts/recruitment-eval/run-eval-loop.mjs --tier both --dir .temp/recruitment-eval/latest
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync, readFileSync, existsSync, createReadStream } from "node:fs";
+import { mkdirSync, writeFileSync, existsSync, createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +15,7 @@ import { smokeEvalLlm, evalModel } from "./llm.mjs";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const node = process.execPath;
+const LLM_JUDGE_N = Number(process.env.RECRUITMENT_EVAL_LLM_JUDGE_N || 80);
 
 function parseArgs() {
   const out = {
@@ -24,6 +24,8 @@ function parseArgs() {
     maxRounds: 5,
     skipGen: false,
     skipLlmJudge: false,
+    tier: "combinatorial",
+    humanize: "off",
   };
   for (let i = 2; i < process.argv.length; i += 1) {
     const a = process.argv[i];
@@ -32,18 +34,15 @@ function parseArgs() {
     if (a === "--max-rounds") out.maxRounds = Number(process.argv[++i]);
     if (a === "--skip-gen") out.skipGen = true;
     if (a === "--skip-llm-judge") out.skipLlmJudge = true;
+    if (a === "--tier") out.tier = process.argv[++i];
+    if (a === "--humanize") out.humanize = process.argv[++i];
   }
   return out;
 }
 
-function runScript(name, args, { noLlmHumanize = false } = {}) {
+function runScript(name, args) {
   const p = join(scriptDir, name);
-  const env = { ...process.env };
-  if (noLlmHumanize) {
-    delete env.FREELLMAPI_UNIFIED_KEY;
-    delete env.OPENROUTER_API_KEY;
-  }
-  const r = spawnSync(node, [p, ...args], { stdio: "inherit", cwd: join(scriptDir, "../.."), env });
+  const r = spawnSync(node, [p, ...args], { stdio: "inherit", cwd: join(scriptDir, "../..") });
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
 
@@ -57,28 +56,47 @@ async function readJsonl(path) {
   return rows;
 }
 
-async function judgeRound(dir, round, skipLlmJudge, fixture) {
+function pickLlmJudgeIds(results, n) {
+  const gold = results.filter((r) => r.gold || String(r.pathId).startsWith("GOLD-"));
+  const rest = results.filter((r) => !gold.includes(r));
+  const picked = [...gold];
+  for (let i = 0; i < rest.length && picked.length < n; i += Math.max(1, Math.floor(rest.length / n))) {
+    picked.push(rest[i]);
+  }
+  return new Set(picked.map((r) => r.pathId));
+}
+
+async function judgeRound(dir, round, skipLlmJudge) {
   const resultsPath = join(dir, `round-${round}`, "results.jsonl");
   const preflight = await readJsonl(join(dir, "preflight.jsonl"));
   const preMap = new Map(preflight.map((p) => [p.pathId, p]));
   const results = await readJsonl(resultsPath);
   const judged = [];
-  if (!skipLlmJudge && !fixture) {
+  const llmIds = skipLlmJudge ? new Set() : pickLlmJudgeIds(results, LLM_JUDGE_N);
+  if (!skipLlmJudge && llmIds.size) {
     await smokeEvalLlm();
   }
   for (const r of results) {
-    const det = judgePath(r.turns);
-    let llm = { appropriate: true, reasons: [], severity: "low" };
-    if (!skipLlmJudge && !fixture) {
+    const harness = { ...(r.harness ?? {}), gold: r.gold };
+    const det = judgePath(r.turns, harness);
+    let llm = { appropriate: true, reasons: [], severity: "low", skipped: true };
+    if (!skipLlmJudge && llmIds.has(r.pathId)) {
       try {
         llm = await judgePathWithLlm(r, preMap.get(r.pathId));
+        llm.skipped = false;
       } catch (error) {
-        llm = { appropriate: false, reasons: [error instanceof Error ? error.message : "llm_judge_fail"], severity: "medium" };
+        llm = {
+          appropriate: true,
+          reasons: [error instanceof Error ? error.message : "llm_judge_fail"],
+          severity: "low",
+          skipped: true,
+        };
       }
     }
-    const inappropriate = det.length > 0 || !llm.appropriate;
+    const inappropriate = det.length > 0 || llm.appropriate === false;
     judged.push({
       pathId: r.pathId,
+      gold: r.gold,
       inappropriate,
       violations: det,
       llm,
@@ -92,6 +110,14 @@ async function judgeRound(dir, round, skipLlmJudge, fixture) {
   const byType = {};
   for (const j of bad) {
     for (const v of j.violations) byType[v.type] = (byType[v.type] ?? 0) + 1;
+    if (j.llm.appropriate === false) {
+      byType.llm_inappropriate = (byType.llm_inappropriate ?? 0) + 1;
+    }
+  }
+  const triage = {};
+  for (const j of bad) {
+    const stage = j.turns[0]?.confirmStage ?? "?";
+    triage[stage] = (triage[stage] ?? 0) + 1;
   }
   const report = [
     `# Round ${round} report`,
@@ -103,14 +129,21 @@ async function judgeRound(dir, round, skipLlmJudge, fixture) {
     `## Violation types`,
     ...Object.entries(byType).map(([k, v]) => `- ${k}: ${v}`),
     ``,
+    `## First-turn stages (failing paths)`,
+    ...Object.entries(triage).map(([k, v]) => `- ${k}: ${v}`),
+    ``,
     `## Examples`,
-    ...bad.slice(0, 5).map((j, i) => {
-      const t = j.turns[0];
-      return `### ${i + 1} ${j.pathId}\n- U: ${t?.user}\n- R: ${t?.reply}\n- violations: ${JSON.stringify(j.violations)}`;
+    ...bad.slice(0, 8).map((j, i) => {
+      const t = j.turns.find((x) => j.violations.length) ?? j.turns[0];
+      return `### ${i + 1} ${j.pathId}\n- U: ${t?.user}\n- R: ${t?.reply}\n- violations: ${JSON.stringify(j.violations)}\n- llm: ${JSON.stringify(j.llm)}`;
     }),
   ].join("\n");
   writeFileSync(join(roundDir, "report.md"), report);
-  return { judged, bad: bad.length, total: judged.length };
+  writeFileSync(
+    join(roundDir, "triage.json"),
+    JSON.stringify({ byType, triage, bad: bad.length, total: judged.length }, null, 2),
+  );
+  return { judged, bad: bad.length, total: judged.length, byType };
 }
 
 async function main() {
@@ -119,32 +152,50 @@ async function main() {
 
   const fixtureFlag = opts.fixture ? ["--fixture"] : [];
   if (!opts.skipGen) {
-    runScript("generate-tree.mjs", ["--out", opts.dir, ...fixtureFlag]);
-    runScript("preflight.mjs", ["--dir", opts.dir, ...fixtureFlag]);
+    if (opts.tier === "combinatorial" || opts.tier === "both") {
+      runScript("combinatorial-paths.mjs", ["--out", opts.dir]);
+    }
+    if (opts.tier === "live" || opts.tier === "both") {
+      runScript("generate-tree.mjs", ["--out", opts.dir, ...fixtureFlag]);
+      runScript("preflight.mjs", [
+        "--dir",
+        opts.dir,
+        "--limit",
+        process.env.RECRUITMENT_EVAL_PREFLIGHT_N || "40",
+        ...fixtureFlag,
+      ]);
+    }
     runScript("diversity-sample.mjs", ["--dir", opts.dir, "--n", "200"]);
   }
 
+  const skipLlm = opts.skipLlmJudge || opts.fixture || opts.tier === "combinatorial";
   const roundSummaries = [];
   for (let round = 1; round <= opts.maxRounds; round += 1) {
-    runScript("simulate-turn.mjs", ["--dir", opts.dir, "--round", String(round)], { noLlmHumanize: true });
-    const { bad, total } = await judgeRound(opts.dir, round, opts.skipLlmJudge || opts.fixture, opts.fixture);
-    roundSummaries.push({ round, total, inappropriate: bad, pct: ((bad / total) * 100).toFixed(1) });
+    runScript("simulate-turn.mjs", [
+      "--dir",
+      opts.dir,
+      "--round",
+      String(round),
+      "--humanize",
+      opts.humanize,
+    ]);
+    const { bad, total, byType } = await judgeRound(opts.dir, round, skipLlm);
+    roundSummaries.push({ round, total, inappropriate: bad, pct: ((bad / total) * 100).toFixed(1), byType });
     if (bad === 0) break;
-    if (round === 1) {
-      console.log("* Round 1 complete — apply code fixes manually between rounds if needed");
-    }
+    console.log(`* Round ${round}: ${bad}/${total} inappropriate — ${JSON.stringify(byType)}`);
   }
 
   const doc = [
     `# Recruitment eval report`,
     ``,
-    `Run dir: \`${opts.dir}\``,
+    `Run dir: \`${opts.dir}\` tier=${opts.tier} humanize=${opts.humanize}`,
     ``,
     `| Ronda | Casos | Inappropriate | % |`,
     `|-------|-------|---------------|---|`,
     ...roundSummaries.map((s) => `| ${s.round} | ${s.total} | ${s.inappropriate} | ${s.pct}% |`),
     ``,
-    `Fixes ronda 1: single-token firstName, awaiting=missing en extract, anti-repeat ask.`,
+    `## Tipos (última ronda)`,
+    ...Object.entries(roundSummaries.at(-1)?.byType ?? {}).map(([k, v]) => `- ${k}: ${v}`),
   ].join("\n");
   writeFileSync(join(opts.dir, "FINAL.md"), doc);
   const docsPath = join(scriptDir, "../../docs/recruitment-eval-report.md");

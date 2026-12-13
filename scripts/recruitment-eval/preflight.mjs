@@ -33,18 +33,28 @@ ${path.userTurns.map((u, i) => `${i + 1}. ${u}`).join("\n")}
 Escribe el guion de referencia de Nuria (reclutadora WA): un mensaje corto por turno, tono humano, una intención por turno.
 Marca degenerado si hay loop de nombre, ignora estatus con gaps, o respuestas incoherentes.
 JSON: { "referenceReplies": ["..."], "degenerate": boolean, "flags": string[] }`;
-  const res = await chatCompletion({
-    messages: [{ role: "user", content: prompt }],
-    temperature: 0.1,
-    max_tokens: 1024,
-  });
-  const parsed = parseJsonLoose(res.choices[0].message.content);
-  return {
-    pathId: path.id,
-    referenceReplies: parsed.referenceReplies ?? [],
-    preflight_flag: Boolean(parsed.degenerate),
-    flags: parsed.flags ?? [],
-  };
+  try {
+    const res = await chatCompletion({
+      messages: [{ role: "user", content: prompt }],
+      temperature: 0.1,
+      max_tokens: 1024,
+    });
+    const parsed = parseJsonLoose(res.choices[0].message.content);
+    return {
+      pathId: path.id,
+      referenceReplies: parsed.referenceReplies ?? [],
+      preflight_flag: Boolean(parsed.degenerate),
+      flags: parsed.flags ?? [],
+    };
+  } catch (error) {
+    return {
+      pathId: path.id,
+      referenceReplies: [],
+      preflight_flag: false,
+      flags: ["parse_fail"],
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
 }
 
 async function main() {

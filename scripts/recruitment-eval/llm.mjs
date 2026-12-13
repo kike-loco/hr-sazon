@@ -117,11 +117,19 @@ export async function chatCompletion(body, { retries = 2 } = {}) {
 export function parseJsonLoose(raw) {
   const trimmed = raw.trim();
   const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const candidate = fence ? fence[1].trim() : trimmed;
-  const start = candidate.indexOf("{");
-  const end = candidate.lastIndexOf("}");
-  if (start >= 0 && end > start) {
+  let candidate = fence ? fence[1].trim() : trimmed;
+  candidate = candidate.replace(/,\s*([}\]])/g, "$1");
+  const objStart = candidate.indexOf("{");
+  const arrStart = candidate.indexOf("[");
+  const start = objStart === -1 ? arrStart : arrStart === -1 ? objStart : Math.min(objStart, arrStart);
+  if (start < 0) throw new Error(`no json in: ${candidate.slice(0, 120)}`);
+  const closer = candidate[start] === "[" ? "]" : "}";
+  const end = candidate.lastIndexOf(closer);
+  if (end <= start) throw new Error("unbalanced json");
+  try {
     return JSON.parse(candidate.slice(start, end + 1));
+  } catch {
+    const repaired = candidate.slice(start, end + 1).replace(/[\u201c\u201d]/g, '"');
+    return JSON.parse(repaired);
   }
-  return JSON.parse(candidate);
 }

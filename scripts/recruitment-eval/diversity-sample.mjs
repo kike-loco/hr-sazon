@@ -5,10 +5,11 @@ import { join } from "node:path";
 import { pathFeatures } from "./intents.mjs";
 
 function parseArgs() {
-  const out = { dir: ".temp/recruitment-eval/latest", n: 200 };
+  const out = { dir: ".temp/recruitment-eval/latest", n: 200, extra: [] };
   for (let i = 2; i < process.argv.length; i += 1) {
     if (process.argv[i] === "--dir") out.dir = process.argv[++i];
     if (process.argv[i] === "--n") out.n = Number(process.argv[++i]);
+    if (process.argv[i] === "--extra") out.extra.push(process.argv[++i]);
   }
   return out;
 }
@@ -23,12 +24,16 @@ async function readJsonl(path) {
 }
 
 function featureKey(f) {
-  return `${f.intents}|${f.len}|${f.hasName}|${f.hasStatus}|${f.hasSalary}`;
+  return `${f.intents}|${f.req}|${f.seen}|${f.prof}|${f.thread}`;
 }
 
 function distance(a, b) {
   let d = 0;
   if (a.intents !== b.intents) d += 3;
+  if (a.req !== b.req) d += 2;
+  if (a.seen !== b.seen) d += 2;
+  if (a.prof !== b.prof) d += 2;
+  if (a.thread !== b.thread) d += 1;
   if (a.len !== b.len) d += 1;
   if (a.hasName !== b.hasName) d += 1;
   if (a.hasStatus !== b.hasStatus) d += 1;
@@ -44,39 +49,54 @@ function selectDiverse(paths, n, preflightMap) {
     flag: preflightMap.get(p.id)?.preflight_flag ?? false,
   }));
   withFeat.sort((a, b) => Number(b.flag) - Number(a.flag));
-  const picked = [];
-  const keys = new Set();
+  const buckets = new Map();
   for (const item of withFeat) {
-    if (picked.length >= n) break;
     const k = featureKey(item.feat);
-    if (keys.has(k) && picked.length < n * 0.7) continue;
-    const minDist = picked.length
-      ? Math.min(...picked.map((x) => distance(x.feat, item.feat)))
-      : 99;
-    if (picked.length < 30 || minDist >= 1 || keys.size < n / 2) {
-      picked.push(item);
-      keys.add(k);
-    }
+    if (!buckets.has(k)) buckets.set(k, []);
+    buckets.get(k).push(item);
   }
-  let i = 0;
-  while (picked.length < n && i < withFeat.length) {
-    if (!picked.includes(withFeat[i])) picked.push(withFeat[i]);
-    i += 1;
+  const keys = [...buckets.keys()];
+  const picked = [];
+  let round = 0;
+  while (picked.length < n && round < 50) {
+    for (const k of keys) {
+      if (picked.length >= n) break;
+      const bucket = buckets.get(k);
+      const item = bucket[round];
+      if (item) picked.push(item);
+    }
+    round += 1;
   }
   return picked.slice(0, n).map((x) => x.path);
 }
 
 async function main() {
-  const { dir, n } = parseArgs();
+  const { dir, n, extra } = parseArgs();
   const treePath = join(dir, "tree.jsonl");
   const prePath = join(dir, "preflight.jsonl");
-  if (!existsSync(treePath)) throw new Error(`missing ${treePath}`);
-  const paths = await readJsonl(treePath);
+  const combPath = join(dir, "combinatorial.jsonl");
+  const pools = [];
+  if (existsSync(treePath)) pools.push(...(await readJsonl(treePath)));
+  if (existsSync(combPath)) pools.push(...(await readJsonl(combPath)));
+  for (const e of extra) {
+    if (existsSync(e)) pools.push(...(await readJsonl(e)));
+  }
+  if (!pools.length) throw new Error(`no paths in ${treePath} or ${combPath}`);
+  const seenIds = new Set();
+  const paths = [];
+  for (const p of pools) {
+    if (seenIds.has(p.id)) continue;
+    seenIds.add(p.id);
+    paths.push(p);
+  }
   const preflight = existsSync(prePath) ? await readJsonl(prePath) : [];
   const preflightMap = new Map(preflight.map((r) => [r.pathId, r]));
-  const sample = selectDiverse(paths, n, preflightMap);
+  const gold = paths.filter((p) => p.gold || String(p.id).startsWith("GOLD-"));
+  const rest = paths.filter((p) => !gold.includes(p));
+  const diverse = selectDiverse(rest, Math.max(0, n - gold.length), preflightMap);
+  const sample = [...gold, ...diverse].slice(0, n);
   writeFileSync(join(dir, "sample-200.jsonl"), `${sample.map((p) => JSON.stringify(p)).join("\n")}\n`);
-  console.log(`sample ${sample.length} → ${join(dir, "sample-200.jsonl")}`);
+  console.log(`sample ${sample.length} (gold ${gold.length}) → ${join(dir, "sample-200.jsonl")}`);
 }
 
 main().catch((e) => {

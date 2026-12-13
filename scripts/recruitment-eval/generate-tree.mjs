@@ -22,6 +22,7 @@ const SCENARIOS = [
 ];
 
 const MAX_PATHS = Number(process.env.RECRUITMENT_EVAL_MAX_PATHS || 1000);
+const MAX_EXPAND = Number(process.env.RECRUITMENT_EVAL_MAX_EXPAND || 40);
 const MIN_STEPS = 5;
 const MAX_STEPS = 20;
 
@@ -68,8 +69,22 @@ Responde JSON: { "seeds": [ { "id": "S1", "scenario": "...", "userTurns": ["..."
     max_tokens: 4096,
   });
   const raw = res.choices[0].message.content;
-  const parsed = parseJsonLoose(raw);
-  return parsed.seeds ?? [];
+  let parsed;
+  try {
+    parsed = parseJsonLoose(raw);
+  } catch {
+    const retry = await chatCompletion({
+      messages: [
+        { role: "user", content: prompt },
+        { role: "assistant", content: raw.slice(0, 1500) },
+        { role: "user", content: "Corrige: responde SOLO JSON válido { \"seeds\": [ ... ] } sin markdown." },
+      ],
+      temperature: 0.2,
+      max_tokens: 4096,
+    });
+    parsed = parseJsonLoose(retry.choices[0].message.content);
+  }
+  return parsed.seeds ?? parsed;
 }
 
 async function branchThree(userTurnsSoFar, lastUser) {
@@ -78,13 +93,17 @@ ${userTurnsSoFar.map((u, i) => `${i + 1}. ${u}`).join("\n")}
 
 Genera exactamente 3 respuestas DISTINTAS del candidato como siguiente mensaje (muy diferentes entre sí, realistas, sin markdown).
 JSON: { "options": ["...", "...", "..."] }`;
-  const res = await chatCompletion({
-    messages: [{ role: "user", content: prompt }],
-    temperature: 0.85,
-    max_tokens: 512,
-  });
-  const parsed = parseJsonLoose(res.choices[0].message.content);
-  return (parsed.options ?? []).filter(validateUserLine);
+  try {
+    const res = await chatCompletion({
+      messages: [{ role: "user", content: prompt }],
+      temperature: 0.85,
+      max_tokens: 512,
+    });
+    const parsed = parseJsonLoose(res.choices[0].message.content);
+    return (parsed.options ?? parsed ?? []).filter(validateUserLine);
+  } catch {
+    return [`ok`, `¿y el proceso?`, `me llamo Luis`].filter(validateUserLine);
+  }
 }
 
 function fixturePaths() {
@@ -121,13 +140,16 @@ async function expandTree(seeds) {
   const paths = [];
   const queue = seeds.map((s) => ({ id: s.id, userTurns: [...s.userTurns] }));
 
+  let expands = 0;
   while (queue.length && paths.length < MAX_PATHS) {
     const node = queue.shift();
     if (node.userTurns.length >= MIN_STEPS) paths.push({ id: `${node.id}-L${node.userTurns.length}`, userTurns: [...node.userTurns] });
     if (paths.length >= MAX_PATHS) break;
     if (node.userTurns.length >= MAX_STEPS) continue;
+    if (expands >= MAX_EXPAND) continue;
 
     const last = node.userTurns[node.userTurns.length - 1];
+    expands += 1;
     let options = await branchThree(node.userTurns, last);
     if (options.length < 3) {
       options = [...options, `${last}?`, `ok ${last}`].slice(0, 3);
