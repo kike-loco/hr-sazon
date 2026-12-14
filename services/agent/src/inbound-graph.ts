@@ -333,6 +333,10 @@ async function confirmExtractNode(state: S) {
   if (fields.length) {
     return { confirmStage: "extract" as ConfirmStage, confirmNote: state.confirmNote ?? "perfecto, me quedo con eso" };
   }
+  // Keep refuse / sensitive-confirm presets (do not wipe confirmStage:"ask").
+  if (state.confirmStage === "ask" && state.draft) {
+    return { confirmStage: "ask" as ConfirmStage };
+  }
   return { confirmStage: "none" as ConfirmStage };
 }
 
@@ -556,6 +560,8 @@ function afterPromptGuard(state: S) {
 }
 
 function afterReqDelta(state: S) {
+  // Refuse reask / typo confirm drafts already set — do not replace with smalltalk.
+  if (state.confirmStage === "ask" && state.draft) return "draft_ask";
   if (state.routeKind === "new_required") return "draft_req_delta";
   if (state.routeKind === "missing_no_delta") return "draft_ask";
   return "intent_route";

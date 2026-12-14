@@ -70,14 +70,15 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     salaryCurrency?: SalaryCurrency | string | null;
   };
 
-  if (typeof body.autoMode === "boolean"
+  const autoModeOnly = typeof body.autoMode === "boolean"
     && body.status === undefined
     && !("jobId" in body)
     && body.firstName === undefined && body.lastName === undefined
     && body.pronouns === undefined && body.gender === undefined
     && body.notes === undefined && body.salaryExpectation === undefined
-    && body.salaryCurrency === undefined) {
-    const updated = await setCandidateAutoMode(id, body.autoMode);
+    && body.salaryCurrency === undefined;
+  if (autoModeOnly) {
+    const updated = await setCandidateAutoMode(id, body.autoMode!);
     if (!updated.ok) return NextResponse.json({ error: "missing" }, { status: 404 });
     return NextResponse.json({ candidate: updated.candidate });
   }
@@ -92,6 +93,21 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const assigned = await assignCandidateJob(id, jobId);
     if (!assigned.ok) return assignErrorResponse(assigned.error);
     return NextResponse.json({ candidate: assigned.candidate });
+  }
+
+  // Combined jobId + autoMode (no status / ficha): apply both.
+  if ("jobId" in body && body.status === undefined
+    && body.firstName === undefined && body.lastName === undefined
+    && body.pronouns === undefined && body.gender === undefined
+    && body.notes === undefined && body.salaryExpectation === undefined
+    && body.salaryCurrency === undefined
+    && typeof body.autoMode === "boolean") {
+    const jobId = body.jobId === null || body.jobId === "" ? null : String(body.jobId);
+    const assigned = await assignCandidateJob(id, jobId);
+    if (!assigned.ok) return assignErrorResponse(assigned.error);
+    const updated = await setCandidateAutoMode(id, body.autoMode);
+    if (!updated.ok) return NextResponse.json({ error: "missing" }, { status: 404 });
+    return NextResponse.json({ candidate: updated.candidate });
   }
 
   const fichaPatch: Partial<Profile> = {};
@@ -160,6 +176,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const jobId = body.jobId === null || body.jobId === "" ? null : String(body.jobId);
     const withJob = await assignCandidateJob(id, jobId);
     if (!withJob.ok) return assignErrorResponse(withJob.error);
+  }
+  if (typeof body.autoMode === "boolean") {
+    const toggled = await setCandidateAutoMode(id, body.autoMode);
+    if (!toggled.ok) return NextResponse.json({ error: "missing" }, { status: 404 });
   }
   const result = await moveCandidate(id, body.status, body.manualReason?.trim());
   if (!result.ok) {

@@ -418,7 +418,14 @@ async function resolveJobRequiredFields(candidate: Candidate): Promise<Job["requ
 }
 
 function localAgentTurn(candidate: Candidate, text: string): AgentTurnResult {
-  const local = runTurn(candidate, text, new Date(), process.env.PUBLIC_ORIGIN);
+  // runTurn always pushes the user turn; if caller already appended it, strip first.
+  const trimmed = text.trim();
+  const last = candidate.messages[candidate.messages.length - 1];
+  const base =
+    last?.role === "user" && last.body.trim() === trimmed
+      ? { ...candidate, messages: candidate.messages.slice(0, -1) }
+      : candidate;
+  const local = runTurn(base, text, new Date(), process.env.PUBLIC_ORIGIN);
   return {
     candidate: local.candidate,
     reply: local.cadence.text,
@@ -856,7 +863,12 @@ export async function postInAppMessage(
     const turn = await throughAgent(next, text, { channel: "web" });
     next = turn.candidate ?? next;
     const reply = (turn.reply ?? turn.cadence?.text ?? "").trim();
-    if (reply) {
+    const last = next.messages[next.messages.length - 1];
+    const already =
+      Boolean(reply)
+      && last?.role === "assistant"
+      && last.body.trim() === reply;
+    if (reply && !already) {
       next = appendAssistantMessage(next, reply);
     }
     await save(next);
@@ -865,7 +877,12 @@ export async function postInAppMessage(
     const local = localAgentTurn(next, text);
     next = local.candidate;
     const reply = (local.reply ?? "").trim();
-    if (reply) next = appendAssistantMessage(next, reply);
+    const last = next.messages[next.messages.length - 1];
+    const already =
+      Boolean(reply)
+      && last?.role === "assistant"
+      && last.body.trim() === reply;
+    if (reply && !already) next = appendAssistantMessage(next, reply);
     await save(next);
     return { ok: true, candidate: next, reply: reply || undefined };
   }

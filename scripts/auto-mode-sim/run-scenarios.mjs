@@ -75,16 +75,25 @@ async function main() {
   // --- Refuse ---
   {
     const id = refuse.id;
-    await patch(id, { autoMode: true, status: "screening" });
+    // Keep firstName only so lastName is the missing required field.
+    const first = refuse.name.split(" ")[0] || "Luis";
+    await patch(id, { firstName: first, lastName: "" });
+    await patch(id, { autoMode: true });
+    await patch(id, { status: "screening" });
     await msg(id, "assistant", "hola, para la vacante necesito tu apellido");
-    const r1 = await msg(id, "user", "no quiero darlo");
+    await msg(id, "user", "no quiero darlo");
     const r2 = await msg(id, "user", "prefiero no");
-    const bodies = [
-      ...(r1.json.candidate?.messages ?? []),
-      ...(r2.json.candidate?.messages ?? []),
-    ].map((m) => m.body.toLowerCase());
-    const ok = bodies.some((b) => /necesito|apellido/.test(b)) && bodies.some((b) => /entiendo|pendiente/.test(b));
-    results.push({ scenario: "refuse", id, ok, detail: bodies.slice(-4).join(" | ") });
+    const bodies = (r2.json.candidate?.messages ?? []).map((m) => m.body.toLowerCase());
+    const attempts = r2.json.candidate?.profile?.attempts?.lastName ?? 0;
+    const ok = attempts >= 2
+      && bodies.some((b) => /necesito|apellido|avanzar/.test(b))
+      && bodies.some((b) => /entiendo|pendiente/.test(b));
+    results.push({
+      scenario: "refuse",
+      id,
+      ok,
+      detail: `attempts=${attempts} | ${bodies.slice(-6).join(" | ")}`,
+    });
   }
 
   // --- Silence 2h + 5h ---
@@ -124,9 +133,11 @@ async function main() {
   // --- Hired other ---
   {
     const sharedJob = hiredA.jobId;
-    await patch(hiredA.id, { autoMode: true, jobId: sharedJob });
+    await patch(hiredA.id, { jobId: sharedJob });
+    await patch(hiredA.id, { autoMode: true });
     await patch(hiredA.id, { status: "screening" });
-    await patch(hiredB.id, { autoMode: true, jobId: sharedJob });
+    await patch(hiredB.id, { jobId: sharedJob });
+    await patch(hiredB.id, { autoMode: true });
     await patch(hiredB.id, { status: "screening" });
     await patch(hiredA.id, { status: "hired" });
     const b = await api(`/api/candidates/${hiredB.id}`);
@@ -135,25 +146,38 @@ async function main() {
       c?.autoMode === false
       && c?.status === "rejected"
       && (c.messages ?? []).some((m) => /no está disponible|hired|posición/i.test(m.body));
-    results.push({ scenario: "hired_other", id: hiredB.id, ok, detail: `status=${c?.status}` });
+    results.push({
+      scenario: "hired_other",
+      id: hiredB.id,
+      ok,
+      detail: `status=${c?.status} auto=${c?.autoMode} msgs=${(c?.messages ?? []).length}`,
+    });
   }
 
   // --- Typo email ---
   {
     const id = typo.id;
-    await patch(id, {
-      autoMode: true,
-      status: "screening",
-      jobId: seed.jobs.find((j) => (j.requiredFields || []).includes("email"))?.id ?? typo.jobId,
-    });
+    const emailJob = seed.jobs.find((j) => (j.requiredFields || []).includes("email")) ?? seed.jobs[2];
+    await patch(id, { jobId: emailJob.id });
+    await patch(id, { autoMode: true });
+    await patch(id, { status: "screening" });
     await msg(id, "user", "mi correo es persona@gmial.com");
     const get = await api(`/api/candidates/${id}`);
     const c = get.json.candidate;
-    const ok =
-      !c?.profile?.email
-      && (c?.pendingSensitiveConfirm?.value === "persona@gmial.com"
-        || (c?.messages ?? []).some((m) => /confirmas|gmial/i.test(m.body)));
-    results.push({ scenario: "typo_email", id, ok, detail: JSON.stringify(c?.pendingSensitiveConfirm) });
+    const pendingOk = c?.pendingSensitiveConfirm?.value === "persona@gmial.com";
+    const notSaved = c?.profile?.email !== "persona@gmial.com";
+    const asked = (c?.messages ?? []).some((m) => /confirmas|gmial/i.test(m.body));
+    const ok = Boolean(pendingOk && notSaved && asked);
+    results.push({
+      scenario: "typo_email",
+      id,
+      ok,
+      detail: JSON.stringify({
+        pending: c?.pendingSensitiveConfirm,
+        email: c?.profile?.email,
+        lastMsgs: (c?.messages ?? []).slice(-3).map((m) => m.body),
+      }),
+    });
   }
 
   // --- PDF bad ---
