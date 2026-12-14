@@ -77,7 +77,9 @@ Verificación: scripts `scripts/auto-mode-sim/seed-prod.mjs` + `run-scenarios.mj
 | 18 | `c2d9b952-83aa-4c26-9dcc-483252f5ee9a` | Vera Ramos | `d346ed30-…` |
 | 19 | `8bcca613-c1d0-4d7f-8e1a-1f6d7f18b2b7` | Bruno Cruz | `7226ace7-…` |
 
-*Nota:* corridas previas del mismo día también dejaron jobs/CDs con el mismo tag (no borrados). Owner recruiter de este lote: `auto-sim`.
+*Nota:* corridas previas del mismo día también dejaron jobs/CDs con el mismo tag (no borrados).
+
+**Owner:** sembrados primero con sesión `auto-sim` (no visibles en tu UI). El **2026-12-14** se reasignaron 60 CDs a tu Firebase uid `LkEuV5hfo4Wc7Pr804NR7MyByRF2` vía `scripts/auto-mode-sim/reassign-owner.mjs` (jobs ya eran visibles; el board filtra candidatos por `recruiterId`).
 
 ## Fixes en esta corrida
 
