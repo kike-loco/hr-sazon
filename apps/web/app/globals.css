@@ -1608,6 +1608,41 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
   min-height: var(--hit);
 }
 
+.side-chat-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+  cursor: pointer;
+  user-select: none;
+  font-size: var(--text-sm);
+  color: var(--sidebar-foreground);
+}
+
+.side-chat-auto-label {
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.side-chat-ficha-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  margin-top: 0.5rem;
+  min-height: var(--hit);
+  border-radius: var(--radius-md, 0.5rem);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+  border: none;
+}
+
+.side-chat-ficha-row:hover {
+  filter: brightness(1.05);
+}
+
 .side-chat-identity-wrap {
   display: flex;
   align-items: center;

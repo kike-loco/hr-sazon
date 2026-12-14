@@ -15,6 +15,7 @@ import {
   deleteCandidate,
   getCandidate,
   moveCandidate,
+  setCandidateAutoMode,
   updateCandidateFicha,
 } from "@/lib/store";
 
@@ -59,6 +60,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     status?: Status;
     manualReason?: string;
     jobId?: string | null;
+    autoMode?: boolean;
     firstName?: string;
     lastName?: string;
     pronouns?: string | null;
@@ -68,11 +70,24 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     salaryCurrency?: SalaryCurrency | string | null;
   };
 
-  if ("jobId" in body && body.status === undefined
+  if (typeof body.autoMode === "boolean"
+    && body.status === undefined
+    && !("jobId" in body)
     && body.firstName === undefined && body.lastName === undefined
     && body.pronouns === undefined && body.gender === undefined
     && body.notes === undefined && body.salaryExpectation === undefined
     && body.salaryCurrency === undefined) {
+    const updated = await setCandidateAutoMode(id, body.autoMode);
+    if (!updated.ok) return NextResponse.json({ error: "missing" }, { status: 404 });
+    return NextResponse.json({ candidate: updated.candidate });
+  }
+
+  if ("jobId" in body && body.status === undefined
+    && body.firstName === undefined && body.lastName === undefined
+    && body.pronouns === undefined && body.gender === undefined
+    && body.notes === undefined && body.salaryExpectation === undefined
+    && body.salaryCurrency === undefined
+    && body.autoMode === undefined) {
     const jobId = body.jobId === null || body.jobId === "" ? null : String(body.jobId);
     const assigned = await assignCandidateJob(id, jobId);
     if (!assigned.ok) return assignErrorResponse(assigned.error);

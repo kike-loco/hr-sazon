@@ -24,6 +24,15 @@ import {
 import { bridgeSend, bridgeSendWithCadence } from "./bridge";
 import { buildDemoCandidates } from "./demo-candidates";
 import { dgraphConfigured, dgraphFetch } from "./dgraph";
+import {
+  appendAssistantMessage,
+  appendUserMessage,
+  jobChangeNotifyMessage,
+  planAutoSilence,
+  positionFilledNotifyMessage,
+  silenceNudgeText,
+  statusNotifyMessage,
+} from "./auto-mode";
 import { isJobAssignable, type Job } from "./jobs";
 import { getJob } from "./jobs-store";
 import { isLikelyWaLid, normalizePhone, phonesMatch } from "./phone";
@@ -126,6 +135,12 @@ async function writeAll(candidates: Candidate[]) {
     body: JSON.stringify({ set }),
   });
   if (!response.ok) throw new Error(`dgraph mutate ${response.status}`);
+}
+
+/** Persist a candidate (sim / admin helpers). */
+export async function writeCandidateForSim(candidate: Candidate): Promise<Candidate> {
+  await save(candidate);
+  return candidate;
 }
 
 async function save(candidate: Candidate) {
@@ -706,17 +721,49 @@ export async function moveCandidate(id: string, status: Status, manualReason?: s
   if (statusRequiresJob(status) && !candidate.jobId?.trim()) {
     return { ok: false, error: "job" };
   }
-  const next = {
+  let next: Candidate = {
     ...candidate,
     status,
     manualReason: manualReason || candidate.manualReason,
     reason: status === "rejected" ? manualReason || candidate.reason || "manual" : candidate.reason,
     updatedAt: new Date().toISOString(),
   };
+  if (next.autoMode) {
+    next = appendAssistantMessage(next, statusNotifyMessage(status));
+  }
   await save(next);
+
+  if (status === "hired" && next.jobId?.trim()) {
+    await notifyOthersJobFilled(next.id, next.jobId.trim());
+  }
+
   // Keep the job open after hire so the same posting can still be assigned to
   // other candidates. Recruiters mark roles filled/closed manually on /jobs.
   return { ok: true, candidate: next };
+}
+
+async function notifyOthersJobFilled(hiredId: string, jobId: string) {
+  const all = await readAll();
+  let changed = 0;
+  for (let i = 0; i < all.length; i += 1) {
+    const c = all[i];
+    if (c.id === hiredId) continue;
+    if (c.jobId !== jobId) continue;
+    if (!c.autoMode) continue;
+    if (c.status === "hired" || c.status === "rejected") continue;
+    let next = appendAssistantMessage(c, positionFilledNotifyMessage());
+    next = {
+      ...next,
+      status: "rejected",
+      reason: "position_filled",
+      manualReason: "posición cubierta por otro candidato",
+      autoMode: false,
+      updatedAt: new Date().toISOString(),
+    };
+    all[i] = next;
+    changed += 1;
+  }
+  if (changed) await writeAll(all);
 }
 
 export type AssignJobResult =
@@ -737,14 +784,91 @@ export async function assignCandidateJob(
       if (candidate.jobId !== trimmed) return { ok: false, error: "job_unavailable" };
     }
   }
-  const next: Candidate = {
+  const prevJob = candidate.jobId?.trim() ?? "";
+  let next: Candidate = {
     ...candidate,
     updatedAt: new Date().toISOString(),
   };
   if (trimmed) next.jobId = trimmed;
   else delete next.jobId;
+
+  if (candidate.autoMode && trimmed && trimmed !== prevJob) {
+    const job = await getJob(trimmed);
+    next = {
+      ...next,
+      seenRequiredFields: [],
+    };
+    next = appendAssistantMessage(next, jobChangeNotifyMessage(job?.title));
+  }
+
   await save(next);
   return { ok: true, candidate: next };
+}
+
+export async function setCandidateAutoMode(
+  id: string,
+  autoMode: boolean,
+): Promise<UpdateFichaResult> {
+  const candidate = await getCandidate(id);
+  if (!candidate) return { ok: false, error: "missing" };
+  const next: Candidate = {
+    ...candidate,
+    autoMode,
+    autoRetryCount: autoMode ? 0 : candidate.autoRetryCount,
+    updatedAt: new Date().toISOString(),
+  };
+  await save(next);
+  return { ok: true, candidate: next };
+}
+
+/**
+ * In-app CD/RC message. User turns with autoMode run the agent (no WA).
+ * Assistant turns are recruiter-authored (e.g. first greet).
+ */
+export async function postInAppMessage(
+  id: string,
+  input: { role: "user" | "assistant"; text: string },
+): Promise<{ ok: true; candidate: Candidate; reply?: string } | { ok: false; error: "missing" | "empty" }> {
+  const text = input.text.trim();
+  if (!text) return { ok: false, error: "empty" };
+  const candidate = await getCandidate(id);
+  if (!candidate) return { ok: false, error: "missing" };
+
+  if (input.role === "assistant") {
+    const next = appendAssistantMessage(candidate, text);
+    await save(next);
+    return { ok: true, candidate: next };
+  }
+
+  let next = appendUserMessage(candidate, text);
+  next = {
+    ...next,
+    autoRetryCount: 0,
+    autoLastNudgeAt: undefined,
+  };
+
+  if (!next.autoMode) {
+    await save(next);
+    return { ok: true, candidate: next };
+  }
+
+  try {
+    const turn = await throughAgent(next, text, { channel: "web" });
+    next = turn.candidate ?? next;
+    const reply = (turn.reply ?? turn.cadence?.text ?? "").trim();
+    if (reply) {
+      next = appendAssistantMessage(next, reply);
+    }
+    await save(next);
+    return { ok: true, candidate: next, reply: reply || undefined };
+  } catch {
+    const local = localAgentTurn(next, text);
+    next = local.candidate;
+    const reply = (local.reply ?? "").trim();
+    if (reply) next = appendAssistantMessage(next, reply);
+    await save(next);
+    return { ok: true, candidate: next, reply: reply || undefined };
+  }
 }
 
 export async function saveForm(token: string, profile: Partial<Profile>): Promise<Candidate | "dead" | undefined> {
@@ -793,18 +917,52 @@ export async function updateCandidateCv(
 export async function sweep(now = new Date()): Promise<number> {
   const candidates = await readAll();
   let moved = 0;
-  for (const candidate of candidates) {
+  for (let i = 0; i < candidates.length; i += 1) {
+    let candidate = candidates[i];
+
+    const autoPlan = planAutoSilence(candidate, now);
+    if (autoPlan.kind === "nudge") {
+      candidate = appendAssistantMessage(candidate, silenceNudgeText(autoPlan.attempt), now);
+      candidate = {
+        ...candidate,
+        autoRetryCount: autoPlan.attempt,
+        autoLastNudgeAt: now.toISOString(),
+        autoMode: autoPlan.turnOff ? false : candidate.autoMode,
+        updatedAt: now.toISOString(),
+      };
+      candidates[i] = candidate;
+      moved += 1;
+      continue;
+    }
+
     if (!silenceDue(candidate, now)) continue;
     if (!candidate.nudgeSent) {
       candidate.nudgeSent = true;
       candidate.updatedAt = now.toISOString();
+      candidates[i] = candidate;
       moved += 1;
       continue;
     }
     candidate.status = "on_hold";
     candidate.updatedAt = now.toISOString();
+    candidates[i] = candidate;
     moved += 1;
   }
   if (moved) await writeAll(candidates);
   return moved;
+}
+
+/** Test helper: apply auto silence for one candidate with injected clock. */
+export function applyAutoSilenceForTest(candidate: Candidate, now: Date): Candidate {
+  const plan = planAutoSilence(candidate, now);
+  if (plan.kind !== "nudge") return candidate;
+  let next = appendAssistantMessage(candidate, silenceNudgeText(plan.attempt), now);
+  next = {
+    ...next,
+    autoRetryCount: plan.attempt,
+    autoLastNudgeAt: now.toISOString(),
+    autoMode: plan.turnOff ? false : next.autoMode,
+    updatedAt: now.toISOString(),
+  };
+  return next;
 }

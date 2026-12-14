@@ -129,6 +129,43 @@ test("V8 injection hits refuse", async () => {
   assert.equal(scan.pass, true);
 });
 
+test("refuse lastName reasks then soft-skips message", async () => {
+  const s1 = await runInboundMessage({
+    text: "no quiero darlo",
+    runId: createRunId(),
+    profile: { attempts: {}, firstName: "Ana" },
+    requiredFields: ["firstName", "lastName"],
+    seenRequiredFields: ["firstName", "lastName"],
+    cadenceSalt: 21,
+  });
+  assert.match(s1.reply!.toLowerCase(), /apellido|necesito/);
+  assert.ok((s1.profile?.attempts?.lastName ?? 0) >= 1);
+
+  const s2 = await runInboundMessage({
+    text: "prefiero no",
+    runId: createRunId(),
+    profile: s1.profile ?? { attempts: { lastName: 1 }, firstName: "Ana" },
+    requiredFields: ["firstName", "lastName"],
+    seenRequiredFields: ["firstName", "lastName"],
+    cadenceSalt: 22,
+  });
+  assert.match(s2.reply!.toLowerCase(), /entiendo|pendiente|apellido/);
+});
+
+test("suspicious email asks confirmation before saving", async () => {
+  const state = await runInboundMessage({
+    text: "mi correo es ana@gmial.com",
+    runId: createRunId(),
+    profile: { attempts: {}, firstName: "Ana", lastName: "López", fullName: "Ana López" },
+    requiredFields: ["firstName", "lastName", "email"],
+    seenRequiredFields: ["firstName", "lastName", "email"],
+    cadenceSalt: 23,
+  });
+  assert.ok(!state.profile?.email);
+  assert.equal(state.pendingSensitiveConfirm?.value, "ana@gmial.com");
+  assert.match(state.reply!.toLowerCase(), /confirmas|correo|gmial/);
+});
+
 test("Me llamo extracts despite capital M", async () => {
   const state = await runInboundMessage({
     text: "Me llamo Jasinto Pantoja",

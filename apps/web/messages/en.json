@@ -217,6 +217,10 @@
   "chat": {
     "title": "Chat",
     "ficha": "Profile",
+    "auto": "Auto",
+    "autoOn": "Auto mode on — agent screens and notifies in this chat",
+    "autoOff": "Auto mode off",
+    "autoFailed": "Could not update Auto mode",
     "closeChat": "Close chat",
     "pickCandidate": "Pick a candidate on the board to open their thread.",
     "linkToWrite": "Link WhatsApp to message candidates.",

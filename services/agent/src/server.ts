@@ -306,6 +306,7 @@ createServer(async (req, res) => {
           seenRequiredFields: body.candidate.seenRequiredFields,
           cvUrl: body.candidate.cvUrl,
           cadenceSalt: body.candidate.cadenceSalt,
+          pendingSensitiveConfirm: body.candidate.pendingSensitiveConfirm ?? null,
         });
         reply = graphState.reply?.trim() || "";
         graphError = graphState.error;
@@ -315,7 +316,14 @@ createServer(async (req, res) => {
           ...body.candidate,
           profile: graphState.profile ?? body.candidate.profile,
           seenRequiredFields: graphState.seenRequiredFieldsNext ?? body.candidate.seenRequiredFields,
+          pendingSensitiveConfirm:
+            graphState.pendingSensitiveConfirm === null
+              ? undefined
+              : (graphState.pendingSensitiveConfirm ?? body.candidate.pendingSensitiveConfirm),
         };
+        if (graphState.pendingSensitiveConfirm === null) {
+          delete nextCandidate.pendingSensitiveConfirm;
+        }
         trace = {
           ...trace,
           steps: [

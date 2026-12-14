@@ -224,6 +224,14 @@ export type Candidate = {
   /** STT transcript awaiting candidate confirmation before screening extract. */
   pendingAudioTranscript?: string;
   pendingAudioAt?: string;
+  /** Recruiter Auto Mode: agent drives screening + status/job notifies in-app. */
+  autoMode?: boolean;
+  /** Auto-mode silence retries already sent (0–2). */
+  autoRetryCount?: number;
+  /** ISO timestamp of last auto silence nudge. */
+  autoLastNudgeAt?: string;
+  /** Sensitive value awaiting explicit yes/no before writing to profile. */
+  pendingSensitiveConfirm?: { field: string; value: string };
   createdAt: string;
   updatedAt: string;
 };
@@ -743,9 +751,57 @@ export function extractPatch(text: string, now: Date, awaiting: string): Patch {
     patch.startDate = start;
     recognized.push("startDate");
   }
+  const email = grabEmail(text);
+  if (email && (awaiting === "email" || /@/.test(text))) {
+    patch.email = email;
+    recognized.push("email");
+  }
   const faq = FAQ.find((entry) => entry.test.test(fold(text)));
   if (faq) patch.faq = faq.es;
   return patch;
+}
+
+function grabEmail(text: string): string | undefined {
+  const m = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+  return m ? m[0].toLowerCase() : undefined;
+}
+
+/** Candidate refuses to give a required field. */
+export function isFieldRefusal(text: string): boolean {
+  const folded = fold(text);
+  return /\b(no quiero|prefiero no|mejor no|no te lo doy|no doy|no paso|sin eso|no puedo dar|i (don t|do not) want|prefer not|won t say)\b/.test(
+    folded,
+  );
+}
+
+const SUSPICIOUS_EMAIL_HOSTS = [
+  "gmial.com",
+  "gmal.com",
+  "gmai.com",
+  "gnail.com",
+  "hotnail.com",
+  "hotmial.com",
+  "outlok.com",
+  "yaho.com",
+  "yahooo.com",
+];
+
+/** True when email domain looks like a common typo. */
+export function isSuspiciousEmail(email: string): boolean {
+  const host = email.split("@")[1]?.toLowerCase() ?? "";
+  if (SUSPICIOUS_EMAIL_HOSTS.includes(host)) return true;
+  if (/^[\w.+-]+@[\w-]+\.\w{2,}$/i.test(email) === false) return true;
+  // doubled letters in tld-ish mistakes
+  if (/\.{2,}/.test(host)) return true;
+  return false;
+}
+
+export function isAffirmation(text: string): boolean {
+  return /^(si|sí|sip|yes|ok|correcto|confirmo|dale|claro)$/i.test(text.trim());
+}
+
+export function isDenial(text: string): boolean {
+  return /^(no|nop|nope|nel|incorrecto|mal)$/i.test(text.trim());
 }
 
 /** Chat/WA funnel gaps (email / ID / notice live on the web form). */

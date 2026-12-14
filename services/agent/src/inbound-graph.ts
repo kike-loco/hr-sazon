@@ -4,6 +4,10 @@ import {
   composeFullName,
   extractPatch,
   fieldLabelEs,
+  isAffirmation,
+  isDenial,
+  isFieldRefusal,
+  isSuspiciousEmail,
   missingRequired,
   needsReGreet,
   normalizeRequiredFields,
@@ -67,6 +71,7 @@ const InboundAnnotation = Annotation.Root({
   reGreet: Annotation<boolean | undefined>,
   cadence: Annotation<Cadence | undefined>,
   seenRequiredFieldsNext: Annotation<string[] | undefined>,
+  pendingSensitiveConfirm: Annotation<{ field: string; value: string } | null | undefined>,
   model: Annotation<string | undefined>,
   error: Annotation<string | undefined>,
 });
@@ -110,13 +115,55 @@ function applyExtractedToProfile(
   profile: Profile,
   text: string,
   requiredFields: ScreeningFieldId[],
+  pendingSensitive?: { field: string; value: string } | null,
 ): {
   profile: Profile;
   fields: string[];
   note?: string;
+  refuseField?: string;
+  pendingSensitiveConfirm?: { field: string; value: string } | null;
+  confirmDraft?: string;
 } {
+  if (pendingSensitive?.field && pendingSensitive.value) {
+    if (isAffirmation(text)) {
+      const next: Profile = { ...profile, attempts: { ...profile.attempts } };
+      if (pendingSensitive.field === "email") next.email = pendingSensitive.value;
+      return {
+        profile: next,
+        fields: [pendingSensitive.field],
+        note: "perfecto, me quedo con eso",
+        pendingSensitiveConfirm: null,
+      };
+    }
+    if (isDenial(text)) {
+      return {
+        profile,
+        fields: [],
+        pendingSensitiveConfirm: null,
+        confirmDraft: `ok, ¿me pasas tu ${fieldLabelEs(pendingSensitive.field as ScreeningFieldId)} otra vez?`,
+      };
+    }
+    return {
+      profile,
+      fields: [],
+      pendingSensitiveConfirm: pendingSensitive,
+      confirmDraft: `¿confirmas que tu ${fieldLabelEs(pendingSensitive.field as ScreeningFieldId)} es ${pendingSensitive.value}? (sí/no)`,
+    };
+  }
+
   const missing = missingRequired(profile, requiredFields);
   const awaiting = missing ?? "fullName";
+
+  if (missing && isFieldRefusal(text)) {
+    const attempts = { ...profile.attempts };
+    attempts[missing] = (attempts[missing] ?? 0) + 1;
+    return {
+      profile: { ...profile, attempts },
+      fields: [],
+      refuseField: missing,
+    };
+  }
+
   const patch = extractPatch(text, new Date(), awaiting);
   const next: Profile = { ...profile, attempts: { ...profile.attempts } };
   const fields: string[] = [];
@@ -162,6 +209,14 @@ function applyExtractedToProfile(
     fields.push("startDate");
   }
   if (patch.email) {
+    if (isSuspiciousEmail(patch.email)) {
+      return {
+        profile,
+        fields: [],
+        pendingSensitiveConfirm: { field: "email", value: patch.email },
+        confirmDraft: `¿confirmas que tu correo es ${patch.email}? (sí/no)`,
+      };
+    }
     next.email = patch.email;
     fields.push("email");
   }
@@ -170,7 +225,7 @@ function applyExtractedToProfile(
     uniq.length > 0
       ? `perfecto, me quedo con eso`
       : undefined;
-  return { profile: next, fields: uniq, note };
+  return { profile: next, fields: uniq, note, pendingSensitiveConfirm: null };
 }
 
 export function planInboundCadence(text: string, salt: number): Cadence {
@@ -241,13 +296,30 @@ async function extractPatchFastNode(state: S) {
     state.profile ?? { attempts: {} },
     state.input,
     normalizeRequiredFields(state.requiredFields ?? []),
+    state.pendingSensitiveConfirm,
   );
-  return {
+  const out: Partial<S> = {
     profile: applied.profile,
     extractedFields: applied.fields,
     confirmNote: applied.note,
     extractedPatch: { fields: applied.fields },
+    pendingSensitiveConfirm: applied.pendingSensitiveConfirm,
   };
+  if (applied.confirmDraft) {
+    out.draft = applied.confirmDraft;
+    out.confirmStage = "ask";
+  }
+  if (applied.refuseField) {
+    const tries = applied.profile.attempts[applied.refuseField] ?? 1;
+    const label = fieldLabelEs(applied.refuseField as ScreeningFieldId);
+    out.draft =
+      tries >= 2
+        ? `entiendo que prefieres no pasar tu ${label}; lo dejo pendiente y seguimos con lo demás si se puede`
+        : `lo necesito para avanzar con la vacante — ¿me pasas tu ${label}?`;
+    out.confirmStage = "ask";
+    out.confirmNote = undefined;
+  }
+  return out;
 }
 
 async function applyPatchNode(state: S) {
@@ -306,6 +378,10 @@ async function confirmReqDeltaNode(state: S) {
 }
 
 async function draftAskNode(state: S) {
+  if (state.draft && (state.confirmStage === "ask" || state.pendingSensitiveConfirm)) {
+    appendNode(state.runId, "draft_ask", "preset");
+    return { draft: state.draft, confirmStage: "ask" as ConfirmStage };
+  }
   const field = state.missing;
   let label = field ? fieldLabelEs(field) : "dato";
   const profile = state.profile ?? { attempts: {} };
@@ -580,6 +656,7 @@ export async function runInboundMessage(input: {
   seenRequiredFields?: string[];
   cvUrl?: string;
   cadenceSalt?: number;
+  pendingSensitiveConfirm?: { field: string; value: string } | null;
 }) {
   startRun({
     id: input.runId,
@@ -598,6 +675,7 @@ export async function runInboundMessage(input: {
     seenRequiredFields: input.seenRequiredFields ?? [],
     cvUrl: input.cvUrl,
     cadenceSalt: input.cadenceSalt ?? 7,
+    pendingSensitiveConfirm: input.pendingSensitiveConfirm ?? null,
     extractedFields: [],
     reqDelta: [],
     confirmStage: "none",

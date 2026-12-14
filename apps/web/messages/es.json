@@ -217,6 +217,10 @@
   "chat": {
     "title": "Chat",
     "ficha": "Ficha",
+    "auto": "Auto",
+    "autoOn": "Modo auto activo — el agente filtra y notifica en este chat",
+    "autoOff": "Modo auto apagado",
+    "autoFailed": "No se pudo actualizar el modo Auto",
     "closeChat": "Cerrar chat",
     "pickCandidate": "Elige un candidato en el tablero para abrir su hilo.",
     "linkToWrite": "Vincula WhatsApp para escribir a los candidatos.",

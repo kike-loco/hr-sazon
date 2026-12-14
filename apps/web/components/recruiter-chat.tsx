@@ -8,6 +8,7 @@ import { CandidateAvatar } from "@/components/candidate-avatar";
 import { ChatEmpty } from "@/components/chat-empty";
 import { Stage, useStaged } from "@/components/stage";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sidebar,
@@ -118,6 +119,7 @@ export function RecruiterChat({
   const [chatLocale, setChatLocale] = useState<ChatLocale>("es");
   const [prefills, setPrefills] = useState<Prefill[] | null>(null);
   const [recruiterName, setRecruiterName] = useState("");
+  const [autoBusy, setAutoBusy] = useState(false);
   const [organizationId, setOrganizationId] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const tourRef = useRef<{ destroy: () => void } | null>(null);
@@ -281,6 +283,29 @@ export function RecruiterChat({
   function setConversationLocale(next: ChatLocale) {
     setChatLocale(next);
     if (picked) writeChatLocale(picked, next);
+  }
+
+  async function toggleAutoMode(next: boolean) {
+    if (!selected || autoBusy) return;
+    setAutoBusy(true);
+    try {
+      const res = await fetch(`/api/candidates/${selected.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ autoMode: next }),
+      });
+      if (!res.ok) {
+        sileo.error({ title: t("autoFailed") });
+        return;
+      }
+      const body = (await res.json()) as { candidate?: Candidate };
+      if (body.candidate) setLocal(body.candidate);
+      onRefresh();
+    } catch {
+      sileo.error({ title: t("autoFailed") });
+    } finally {
+      setAutoBusy(false);
+    }
   }
 
   const onQrKind = useCallback((kind: "real" | "waiting" | "dummy") => {
@@ -452,19 +477,21 @@ export function RecruiterChat({
                 )}
               </h2>
               <div className="side-chat-title-actions">
-                {linked && selected ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="side-chat-ficha"
-                    aria-label={tCandidates("viewFicha")}
-                    data-action="view-ficha"
-                    onClick={() => onOpenFicha(selected.id)}
+                {selected ? (
+                  <label
+                    className="side-chat-auto"
+                    data-control="auto-mode"
+                    title={selected.autoMode ? t("autoOn") : t("autoOff")}
                   >
-                    <IdCardIcon className="h-4 w-4" aria-hidden="true" />
-                    {t("ficha")}
-                  </Button>
+                    <span className="side-chat-auto-label">{t("auto")}</span>
+                    <Switch
+                      checked={Boolean(selected.autoMode)}
+                      disabled={autoBusy}
+                      aria-label={t("auto")}
+                      data-action="toggle-auto"
+                      onCheckedChange={(checked) => void toggleAutoMode(checked)}
+                    />
+                  </label>
                 ) : null}
                 <Button
                   type="button"
@@ -479,6 +506,18 @@ export function RecruiterChat({
                 </Button>
               </div>
             </div>
+            {selected ? (
+              <Button
+                type="button"
+                className="side-chat-ficha-row"
+                data-action="view-ficha"
+                aria-label={tCandidates("viewFicha")}
+                onClick={() => onOpenFicha(selected.id)}
+              >
+                <IdCardIcon className="h-4 w-4" aria-hidden="true" />
+                {t("ficha")}
+              </Button>
+            ) : null}
             {linked && !selected ? (
               <p className="lede text-sidebar-foreground/70">{t("pickCandidate")}</p>
             ) : !linked ? (
