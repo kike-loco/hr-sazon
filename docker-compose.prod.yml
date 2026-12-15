@@ -1,15 +1,17 @@
 # Production overrides for oracle-a1 (no Auth emulator).
 # Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+# HR mem/cpu shares tuned from scripts/stress (budget 3600m / 1.6 CPU on 2 OCPU host).
 
 services:
-  # HR Dgraph Alpha: previously OOM'd at 768m with restart:no → /candidatos 500s.
   dgraph-zero:
     restart: unless-stopped
-    mem_limit: 384m
+    mem_limit: 264m
+    cpus: 0.12
 
   dgraph:
     restart: unless-stopped
-    mem_limit: 1536m
+    mem_limit: 1706m
+    cpus: 0.48
     healthcheck:
       test:
         [
@@ -23,6 +25,8 @@ services:
 
   web:
     restart: unless-stopped
+    mem_limit: 561m
+    cpus: 0.67
     build:
       args:
         NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: ""
@@ -58,11 +62,12 @@ services:
     ports:
       - "127.0.0.1:4113:4111"
     restart: unless-stopped
-    mem_limit: 768m
+    mem_limit: 541m
+    cpus: 0.13
     environment:
       FIREBASE_AUTH_EMULATOR_HOST: ""
       LANGGRAPH_N_JOBS_PER_WORKER: "2"
-      NODE_OPTIONS: "--max-old-space-size=640"
+      NODE_OPTIONS: "--max-old-space-size=413"
       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-${LANGCHAIN_API_KEY:-}}
       LANGCHAIN_API_KEY: ${LANGCHAIN_API_KEY:-${LANGSMITH_API_KEY:-}}
       LANGSMITH_TRACING: ${LANGSMITH_TRACING:-}
@@ -75,17 +80,19 @@ services:
   wa:
     # Docker-network only in prod (no host publish of Baileys bridge).
     ports: !reset []
-    # Reinforce recovery policy even if base compose is stale on the host.
     restart: unless-stopped
-    mem_limit: 384m
-    memswap_limit: 384m
+    mem_limit: 352m
+    memswap_limit: 352m
+    cpus: 0.10
     environment:
       FIREBASE_AUTH_EMULATOR_HOST: ""
       WEB_INBOUND_URL: http://web:3010/api/wa/inbound
       WA_MAX_SESSIONS: ${WA_MAX_SESSIONS:-20}
-      NODE_OPTIONS: ${WA_NODE_OPTIONS:---max-old-space-size=288}
+      NODE_OPTIONS: ${WA_NODE_OPTIONS:---max-old-space-size=256}
 
   api:
+    mem_limit: 176m
+    cpus: 0.10
     environment:
       PUBLIC_ORIGIN: https://hr-sazon.raggen.ai
       AGENT_URL: http://langgraph:4111

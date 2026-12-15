@@ -46,7 +46,8 @@ services:
       - dgraph_zero:/dgraph
     networks: [hr]
     restart: unless-stopped
-    mem_limit: 384m
+    mem_limit: 264m
+    cpus: 0.12
 
   dgraph:
     container_name: sazon-hr-dgraph
@@ -71,9 +72,10 @@ services:
       dgraph-zero:
         condition: service_started
     networks: [hr]
-    # 768m OOM'd under Auto Mode sim load; keep headroom for payload writes.
+    # Stress-balanced (UI/API failure point): peak demand share of 3600m HR budget.
     restart: unless-stopped
-    mem_limit: 1536m
+    mem_limit: 1706m
+    cpus: 0.48
     healthcheck:
       test:
         [
@@ -109,7 +111,7 @@ services:
       LANGGRAPH_API_PORT: "2024"
       # Keep Studio workers lean — 10 × schema workers OOM'd the 384m box.
       LANGGRAPH_N_JOBS_PER_WORKER: ${LANGGRAPH_N_JOBS_PER_WORKER:-2}
-      NODE_OPTIONS: ${LANGGRAPH_NODE_OPTIONS:---max-old-space-size=640}
+      NODE_OPTIONS: ${LANGGRAPH_NODE_OPTIONS:---max-old-space-size=413}
       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-${LANGCHAIN_API_KEY:-}}
       LANGCHAIN_API_KEY: ${LANGCHAIN_API_KEY:-${LANGSMITH_API_KEY:-}}
       LANGSMITH_TRACING: ${LANGSMITH_TRACING:-}
@@ -129,7 +131,8 @@ services:
         condition: service_completed_successfully
     networks: [hr]
     restart: unless-stopped
-    mem_limit: 768m
+    mem_limit: 541m
+    cpus: 0.13
     healthcheck:
       test:
         [
@@ -167,7 +170,8 @@ services:
       langgraph:
         condition: service_started
     networks: [hr]
-    mem_limit: 192m
+    mem_limit: 176m
+    cpus: 0.10
     healthcheck:
       test:
         [
@@ -228,7 +232,8 @@ services:
       wa:
         condition: service_started
     networks: [hr]
-    mem_limit: 320m
+    mem_limit: 561m
+    cpus: 0.67
 
   # Live WhatsApp Web session (Baileys). Reuses shared Auth + bridge token with web.
   wa:
@@ -244,7 +249,7 @@ services:
       WHATSAPP_BRIDGE_TOKEN: ${WHATSAPP_BRIDGE_TOKEN:-local-wa-bridge}
       WA_MAX_SESSIONS: ${WA_MAX_SESSIONS:-20}
       # Cap V8 heap under the container limit so OOM is a clean Node exit, not a silent kill.
-      NODE_OPTIONS: ${WA_NODE_OPTIONS:---max-old-space-size=288}
+      NODE_OPTIONS: ${WA_NODE_OPTIONS:---max-old-space-size=256}
       LOG_LEVEL: ${WA_LOG_LEVEL:-warn}
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-hr-challenge-hr}
       FIREBASE_AUTH_EMULATOR_HOST: ${FIREBASE_AUTH_EMULATOR_HOST:-}
@@ -259,11 +264,10 @@ services:
     networks: [hr]
     # Baileys can crash on noise/crypto glitches; always come back so QR linking works.
     restart: unless-stopped
-    # 256m was tight under Baileys reconnect spikes; host has headroom on oracle-a1.
-    mem_limit: 384m
-    memswap_limit: 384m
+    mem_limit: 352m
+    memswap_limit: 352m
     # Soft CPU share — avoid starving dgraph/web on the 2 OCPU A1.
-    cpus: 0.75
+    cpus: 0.10
     stop_grace_period: 20s
     logging:
       driver: json-file
