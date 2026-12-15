@@ -7,6 +7,15 @@ import { IdCardIcon, XIcon } from "lucide-react";
 import { CandidateAvatar } from "@/components/candidate-avatar";
 import { ChatEmpty } from "@/components/chat-empty";
 import { Stage, useStaged } from "@/components/stage";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -120,6 +129,7 @@ export function RecruiterChat({
   const [prefills, setPrefills] = useState<Prefill[] | null>(null);
   const [recruiterName, setRecruiterName] = useState("");
   const [autoBusy, setAutoBusy] = useState(false);
+  const [autoWarnOpen, setAutoWarnOpen] = useState(false);
   const [organizationId, setOrganizationId] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const tourRef = useRef<{ destroy: () => void } | null>(null);
@@ -300,12 +310,23 @@ export function RecruiterChat({
       }
       const body = (await res.json()) as { candidate?: Candidate };
       if (body.candidate) setLocal(body.candidate);
+      if (next) sileo.success({ title: t("autoEnabled") });
       onRefresh();
     } catch {
       sileo.error({ title: t("autoFailed") });
     } finally {
       setAutoBusy(false);
+      setAutoWarnOpen(false);
     }
+  }
+
+  function onAutoSwitchChange(checked: boolean) {
+    if (!selected || autoBusy) return;
+    if (checked) {
+      setAutoWarnOpen(true);
+      return;
+    }
+    void toggleAutoMode(false);
   }
 
   const onQrKind = useCallback((kind: "real" | "waiting" | "dummy") => {
@@ -489,7 +510,7 @@ export function RecruiterChat({
                       disabled={autoBusy}
                       aria-label={t("auto")}
                       data-action="toggle-auto"
-                      onCheckedChange={(checked) => void toggleAutoMode(checked)}
+                      onCheckedChange={onAutoSwitchChange}
                     />
                   </label>
                 ) : null}
@@ -687,6 +708,33 @@ export function RecruiterChat({
           ) : null}
         </Sidebar>
       </SidebarProvider>
+
+      <AlertDialog
+        open={autoWarnOpen}
+        onOpenChange={(open) => {
+          if (!autoBusy) setAutoWarnOpen(open);
+        }}
+      >
+        <AlertDialogContent data-dialog="auto-mode-warn" size="default">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("autoWarnTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("autoWarnBody")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-action="cancel-auto-mode" disabled={autoBusy}>
+              {t("autoWarnCancel")}
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              data-action="confirm-auto-mode"
+              disabled={autoBusy}
+              onClick={() => void toggleAutoMode(true)}
+            >
+              {t("autoWarnConfirm")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </aside>
   );
 }

@@ -27,6 +27,7 @@ import { dgraphConfigured, dgraphFetch } from "./dgraph";
 import {
   appendAssistantMessage,
   appendUserMessage,
+  autoModeEnableFollowUpMessage,
   jobChangeNotifyMessage,
   planAutoSilence,
   positionFilledNotifyMessage,
@@ -818,12 +819,27 @@ export async function setCandidateAutoMode(
 ): Promise<UpdateFichaResult> {
   const candidate = await getCandidate(id);
   if (!candidate) return { ok: false, error: "missing" };
-  const next: Candidate = {
+  const turningOn = autoMode && !candidate.autoMode;
+  let next: Candidate = {
     ...candidate,
     autoMode,
     autoRetryCount: autoMode ? 0 : candidate.autoRetryCount,
     updatedAt: new Date().toISOString(),
   };
+  if (turningOn) {
+    const followUp = autoModeEnableFollowUpMessage();
+    next = appendAssistantMessage(next, followUp);
+    if (next.phone?.trim() && next.recruiterId) {
+      const sent = await sendWhatsApp(next.phone, followUp, next.recruiterId);
+      if (!sent) {
+        next = {
+          ...next,
+          waOutbox: [...(next.waOutbox ?? []), followUp],
+          updatedAt: new Date().toISOString(),
+        };
+      }
+    }
+  }
   await save(next);
   return { ok: true, candidate: next };
 }

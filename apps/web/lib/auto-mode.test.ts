@@ -4,6 +4,7 @@ import type { Candidate } from "@sazon/screening";
 import {
   AUTO_RETRY_2H_MS,
   AUTO_RETRY_5H_MS,
+  autoModeEnableFollowUpMessage,
   planAutoSilence,
   statusNotifyMessage,
 } from "./auto-mode.ts";
@@ -54,4 +55,8 @@ test("planAutoSilence nudges at 2h then 5h and turns off", () => {
 
 test("statusNotifyMessage covers screening", () => {
   assert.match(statusNotifyMessage("screening"), /screening/i);
+});
+
+test("autoModeEnableFollowUpMessage asks for follow-up", () => {
+  assert.match(autoModeEnableFollowUpMessage(), /seguimiento|interesad/i);
 });

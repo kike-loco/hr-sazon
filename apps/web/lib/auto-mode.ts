@@ -29,6 +29,11 @@ export function positionFilledNotifyMessage(): string {
   return "la posición ya no está disponible (otro candidato quedó hired). gracias por tu tiempo — si abre otra vacante te aviso";
 }
 
+/** Follow-up posted in-thread (and WA when linked) right when Auto Mode is turned on. */
+export function autoModeEnableFollowUpMessage(): string {
+  return "hola, te escribo para dar seguimiento a tu postulación — ¿sigues interesado/a y tienes un momento para completar unos datos?";
+}
+
 export function lastUserMessageAt(candidate: Candidate): Date | null {
   for (let i = candidate.messages.length - 1; i >= 0; i -= 1) {
     if (candidate.messages[i]?.role === "user") {
