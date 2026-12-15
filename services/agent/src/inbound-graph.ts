@@ -72,6 +72,10 @@ const InboundAnnotation = Annotation.Root({
   cadence: Annotation<Cadence | undefined>,
   seenRequiredFieldsNext: Annotation<string[] | undefined>,
   pendingSensitiveConfirm: Annotation<{ field: string; value: string } | null | undefined>,
+  /** Pipeline status for coherent follow-ups. */
+  status: Annotation<string | undefined>,
+  /** Short candidate summary from the board. */
+  summary: Annotation<string | undefined>,
   model: Annotation<string | undefined>,
   error: Annotation<string | undefined>,
 });
@@ -99,6 +103,54 @@ function isStatusAsk(text: string): boolean {
   return /\b(estatus|status|proceso|avance|cómo\s+voy|como\s+voy|cómo\s+va|como\s+va|qué\s+falta|que\s+falta|novedad|solicitud)\b/i.test(
     text,
   );
+}
+
+/** Prior thread without the current inbound user tip. */
+function priorMessages(messages: StoredMessage[] | undefined): StoredMessage[] {
+  const list = messages ?? [];
+  if (list.length >= 1 && list[list.length - 1]?.role === "user") return list.slice(0, -1);
+  return list;
+}
+
+/** True if Nuria/RC already opened the thread (we contacted first or already greeted). */
+export function threadAlreadyOpened(messages: StoredMessage[] | undefined): boolean {
+  const prior = priorMessages(messages);
+  return prior.some(
+    (message) =>
+      message.role === "assistant"
+      && /hola|buenas|soy nuria|grupo saz[oó]n|vacante|te escribo|seguimiento/i.test(message.body),
+  );
+}
+
+/** First non-empty prior message is from the assistant → we own the outreach agenda. */
+export function assistantOwnsAgenda(messages: StoredMessage[] | undefined): boolean {
+  const prior = priorMessages(messages);
+  const first = prior.find((message) => message.body.trim().length > 0);
+  return first?.role === "assistant";
+}
+
+function profileBrief(profile: Profile | undefined): string {
+  if (!profile) return "(vacío)";
+  const bits = [
+    profile.fullName || composeFullName(profile.firstName, profile.lastName),
+    profile.email,
+    profile.city,
+    profile.hasLicense === undefined ? undefined : profile.hasLicense ? "con licencia" : "sin licencia",
+    profile.pronouns,
+    profile.gender ? `género ${profile.gender}` : undefined,
+    profile.salaryExpectation !== undefined
+      ? `sueldo ${profile.salaryExpectation}${profile.salaryCurrency ? ` ${profile.salaryCurrency}` : ""}`
+      : undefined,
+  ].filter(Boolean);
+  return bits.length ? bits.join(" · ") : "(sin datos aún)";
+}
+
+function recentThreadBrief(messages: StoredMessage[] | undefined, limit = 6): string {
+  const prior = priorMessages(messages).slice(-limit);
+  if (!prior.length) return "(sin mensajes previos)";
+  return prior
+    .map((message) => `${message.role === "assistant" ? "Nuria" : "CD"}: ${message.body.trim()}`)
+    .join("\n");
 }
 
 function userTextAnswersField(text: string, field: string): boolean {
@@ -406,9 +458,19 @@ async function draftAskNode(state: S) {
   } else if (salary && field) {
     question = `${prefix}el sueldo lo vemos en entrevista. para seguir, ¿me pasas tu ${label}?`;
   } else if (greet && field) {
-    question = `hola, soy Nuria de Grupo Sazón. para seguir, ¿me pasas tu ${label}?`;
+    const opened = threadAlreadyOpened(state.messages);
+    if (opened) {
+      question = prefix
+        ? `${prefix}para seguir, ¿me pasas tu ${label}?`
+        : `hola, para seguir, ¿me pasas tu ${label}?`;
+    } else {
+      question = `hola, soy Nuria de Grupo Sazón. te escribo por la vacante — ¿me pasas tu ${label}?`;
+    }
   }
-  const draft = withReGreetPrefix(question, Boolean(state.reGreet));
+  const draft = withReGreetPrefix(
+    question,
+    Boolean(state.reGreet) && !threadAlreadyOpened(state.messages),
+  );
   appendNode(state.runId, "draft_ask", field ?? "");
   return { draft, confirmStage: "ask" as ConfirmStage };
 }
@@ -442,21 +504,51 @@ async function draftSmalltalkNode(state: S) {
   const greet = /^(hola|buenas|hey|qué\s+tal|que\s+tal)\b/i.test(state.input.trim());
   const missing = state.missing;
   const longGap = Boolean(state.reGreet);
+  const opened = threadAlreadyOpened(state.messages);
+  const weLead = assistantOwnsAgenda(state.messages) || opened;
+  const note = state.confirmNote?.trim();
+  const name = state.profile?.firstName?.trim();
+  const label = missing ? fieldLabelEs(missing) : "";
   let draft: string;
-  if ((greet || longGap) && missing) {
-    draft = longGap
-      ? `hola de nuevo, soy Nuria de Grupo Sazón. para seguir, ¿me pasas tu ${fieldLabelEs(missing)}?`
-      : `hola, soy Nuria de Grupo Sazón. para seguir, ¿me pasas tu ${fieldLabelEs(missing)}?`;
+
+  if (missing) {
+    // Always keep the screening agenda — never flip initiative to the candidate.
+    if (longGap && !opened) {
+      draft = `hola de nuevo, soy Nuria de Grupo Sazón. para seguir, ¿me pasas tu ${label}?`;
+    } else if (greet && !opened) {
+      draft = `hola, soy Nuria de Grupo Sazón. te escribo por la vacante — ¿me pasas tu ${label}?`;
+    } else if (greet && opened) {
+      draft = note
+        ? `${note}. para seguir, ¿me pasas tu ${label}?`
+        : `hola, seguimos con la vacante — ¿me pasas tu ${label}?`;
+    } else {
+      draft = withReGreetPrefix(
+        note ? `${note}. ¿me pasas tu ${label}?` : `¿me pasas tu ${label}?`,
+        longGap && !opened,
+      );
+    }
+  } else if (greet && weLead) {
+    // CD said hi after we already contacted — acknowledge and stay on the process.
+    draft = name
+      ? `hola ${name}, seguimos con tu postulación; te escribo si hace falta algún dato`
+      : "hola, te contacto por la vacante — ¿me confirmas tu nombre completo para seguir?";
   } else if (greet || longGap) {
+    // Cold inbound from the candidate (no prior outreach from us).
     draft = longGap
-      ? "hola de nuevo, soy Nuria de Grupo Sazón — ¿en qué te ayudo con la vacante?"
-      : "hola, soy Nuria de Grupo Sazón — ¿en qué te ayudo con la vacante?";
-  } else if (missing) {
-    draft = withReGreetPrefix(`¿me pasas tu ${fieldLabelEs(missing)}?`, longGap);
+      ? "hola de nuevo, soy Nuria de Grupo Sazón — te escribo por la vacante. ¿me pasas tu nombre?"
+      : "hola, soy Nuria de Grupo Sazón — te escribo por la vacante. ¿me pasas tu nombre?";
   } else {
-    draft = withReGreetPrefix("recibido, cualquier duda de la vacante me escribes", longGap);
+    const thanks = note || (name ? `gracias ${name}, ya tengo lo principal` : "recibido");
+    draft = withReGreetPrefix(
+      `${thanks}; te escribo si hace falta otro dato de la vacante`,
+      longGap && !opened,
+    );
   }
-  appendNode(state.runId, "draft_smalltalk", longGap ? "re_greet" : greet ? "greet" : "other");
+  appendNode(
+    state.runId,
+    "draft_smalltalk",
+    `${longGap ? "re_greet" : greet ? "greet" : "other"}:${opened ? "opened" : "fresh"}`,
+  );
   return { draft, confirmStage: "smalltalk" as ConfirmStage };
 }
 
@@ -475,11 +567,29 @@ async function humanizeSmartNode(state: S) {
   }
   try {
     const llm = createSmartLlm();
+    const opened = threadAlreadyOpened(state.messages);
+    const weLead = assistantOwnsAgenda(state.messages) || opened;
+    const missingLabel = state.missing ? fieldLabelEs(state.missing) : "ninguno";
+    const contextBlock = [
+      `Estado pipeline: ${state.status ?? "desconocido"}`,
+      `Resumen ficha: ${state.summary?.trim() || profileBrief(state.profile)}`,
+      `Perfil: ${profileBrief(state.profile)}`,
+      `Dato pendiente: ${missingLabel}`,
+      `Nuria ya abrió el hilo: ${opened ? "sí" : "no"}`,
+      `Nuria lleva la agenda (contactó primero): ${weLead ? "sí" : "no"}`,
+      "Hilo reciente:",
+      recentThreadBrief(state.messages),
+      "",
+      "Reglas de esta respuesta:",
+      "- No te presentes de nuevo si Nuria ya saludó en el hilo.",
+      "- No preguntes «¿en qué te ayudo?»; tú contactaste por la vacante y llevas la agenda.",
+      "- Si falta un dato, pídelo; si no, cierra con el siguiente paso del proceso.",
+      "",
+      `Borrador a reescribir para WhatsApp (conserva la intención):\n${base}`,
+    ].join("\n");
     const result = await llm.invoke([
       new SystemMessage(HUMANIZE_SYSTEM),
-      new HumanMessage(
-        `Reescribe este borrador para WhatsApp sin perder la intención:\n${base}`,
-      ),
+      new HumanMessage(contextBlock),
     ]);
     const reply = humanizeRules(contentText(result.content) || base);
     return { reply, draft: reply, model: smartModelId(), humanizeRetries, aiScore: undefined };
@@ -663,6 +773,8 @@ export async function runInboundMessage(input: {
   cvUrl?: string;
   cadenceSalt?: number;
   pendingSensitiveConfirm?: { field: string; value: string } | null;
+  status?: string;
+  summary?: string;
 }) {
   startRun({
     id: input.runId,
@@ -682,6 +794,8 @@ export async function runInboundMessage(input: {
     cvUrl: input.cvUrl,
     cadenceSalt: input.cadenceSalt ?? 7,
     pendingSensitiveConfirm: input.pendingSensitiveConfirm ?? null,
+    status: input.status,
+    summary: input.summary,
     extractedFields: [],
     reqDelta: [],
     confirmStage: "none",

@@ -307,6 +307,8 @@ createServer(async (req, res) => {
           cvUrl: body.candidate.cvUrl,
           cadenceSalt: body.candidate.cadenceSalt,
           pendingSensitiveConfirm: body.candidate.pendingSensitiveConfirm ?? null,
+          status: body.candidate.status,
+          summary: body.candidate.summary,
         });
         reply = graphState.reply?.trim() || "";
         graphError = graphState.error;

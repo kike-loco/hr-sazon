@@ -189,7 +189,7 @@ test("status with gaps acknowledges process and asks one field", async () => {
     cadenceSalt: 12,
   });
   assert.notEqual(state.confirmStage, "status_ok");
-  assert.match(state.reply!.toLowerCase(), /proceso|avanzar|seguir/);
+  assert.match(state.reply!.toLowerCase(), /proceso|avanzar|seguir|seguimiento|vacante/);
   assert.match(state.reply!.toLowerCase(), /nombre/);
 });
 
@@ -251,4 +251,64 @@ test("re-greets after long silence (>10h)", async () => {
   });
   assert.equal(state.reGreet, true);
   assert.match(state.reply!.toLowerCase(), /hola/);
+});
+
+test("after RC opener, CD hola does not re-intro or ask how to help", async () => {
+  const now = new Date().toISOString();
+  const state = await runInboundMessage({
+    text: "hola",
+    runId: createRunId(),
+    channel: "whatsapp",
+    status: "interested",
+    summary: "Pedro · interesado",
+    profile: { attempts: {} },
+    messages: [
+      {
+        role: "assistant",
+        body: "hola, soy Nuria de Grupo Sazón — te escribo por la vacante",
+        at: now,
+      },
+      { role: "user", body: "hola", at: now },
+    ],
+    requiredFields: ["firstName", "lastName"],
+    seenRequiredFields: ["firstName", "lastName"],
+    cadenceSalt: 14,
+  });
+  assert.ok(state.reply);
+  assert.doesNotMatch(state.reply!.toLowerCase(), /en qué te ayudo|en que te ayudo|cómo te puedo ayudar|como te puedo ayudar/);
+  // Should not fully re-introduce after we already opened.
+  assert.doesNotMatch(state.reply!.toLowerCase(), /hola, soy nuria de grupo saz[oó]n — ¿en qué/);
+  assert.match(state.reply!.toLowerCase(), /nombre|apellido|vacante|seguir|pasas/);
+});
+
+test("name after opener asks next field, not passive any-questions close", async () => {
+  const now = new Date().toISOString();
+  const state = await runInboundMessage({
+    text: "me llamo Pedro Castro",
+    runId: createRunId(),
+    channel: "whatsapp",
+    status: "screening",
+    profile: { attempts: {} },
+    messages: [
+      {
+        role: "assistant",
+        body: "hola, soy Nuria de Grupo Sazón — te escribo por la vacante",
+        at: now,
+      },
+      { role: "user", body: "hola", at: now },
+      {
+        role: "assistant",
+        body: "hola, seguimos con la vacante — ¿me pasas tu nombre?",
+        at: now,
+      },
+      { role: "user", body: "me llamo Pedro Castro", at: now },
+    ],
+    requiredFields: ["firstName", "lastName", "email"],
+    seenRequiredFields: ["firstName", "lastName", "email"],
+    cadenceSalt: 15,
+  });
+  assert.equal(state.profile?.firstName, "Pedro");
+  assert.ok(state.profile?.lastName);
+  assert.doesNotMatch(state.reply!.toLowerCase(), /cualquier duda|en qué te ayudo|en que te ayudo/);
+  assert.match(state.reply!.toLowerCase(), /correo|email|pasas/);
 });
