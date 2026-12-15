@@ -24,6 +24,7 @@
     "home": "Home",
     "candidates": "Candidates",
     "jobs": "Jobs",
+    "calendar": "Calendar",
     "graph": "Graph",
     "prefills": "Prefills",
     "settings": "Settings",
@@ -252,6 +253,18 @@
   "waTour": {
     "title": "Link WhatsApp",
     "description": "This is the required first step. Scan the code to link the account."
+  },
+  "calendar": {
+    "title": "Calendar",
+    "lede": "Your Google Calendar and upcoming interviews.",
+    "embedTitle": "Google Calendar",
+    "upcoming": "Upcoming",
+    "emptyUpcoming": "No upcoming events.",
+    "openInGoogle": "Open in Google",
+    "reconnect": "Reconnect Google Calendar (calendar permissions at sign-in).",
+    "signInAgain": "Sign in again",
+    "loadError": "Could not load the calendar.",
+    "noEmail": "No session email to embed the calendar."
   },
   "settings": {
     "title": "Settings",

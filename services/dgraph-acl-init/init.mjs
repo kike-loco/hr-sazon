@@ -9,6 +9,10 @@ Candidate.id: string @index(exact) .
 Candidate.token: string @index(exact) .
 Candidate.status: string @index(exact) .
 Candidate.payload: string .
+GoogleCred.recruiterId: string @index(exact) .
+GoogleCred.email: string .
+GoogleCred.accessToken: string .
+GoogleCred.storedAt: int .
 `.trim();
 
 /** Dgraph ACL: READ=4, WRITE=2, MODIFY=1 → full=7 */
@@ -19,6 +23,10 @@ const predicates = [
   "Candidate.token",
   "Candidate.status",
   "Candidate.payload",
+  "GoogleCred.recruiterId",
+  "GoogleCred.email",
+  "GoogleCred.accessToken",
+  "GoogleCred.storedAt",
   "dgraph.type",
 ];
 

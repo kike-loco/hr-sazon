@@ -6,7 +6,8 @@ import { useTranslations } from "next-intl";
 import { BrandLockup } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Stage } from "@/components/stage";
-import { firebaseReady, googleIdToken } from "@/lib/firebase";
+import { firebaseReady, googleSignIn } from "@/lib/firebase";
+import { trackEvent } from "@/lib/logrocket-client";
 import { sileo } from "sileo";
 
 type Phase = "ready" | "loading" | "error" | "missing";
@@ -22,13 +23,14 @@ export default function LoginPage() {
     setPhase("loading");
     sileo.info({ title: t("openingGoogle") });
     try {
-      const idToken = await googleIdToken();
+      const { idToken, googleAccessToken } = await googleSignIn();
       const response = await fetch("/api/session", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ idToken }),
+        body: JSON.stringify({ idToken, googleAccessToken }),
       });
       if (!response.ok) throw new Error("auth");
+      trackEvent("login_success");
       router.push("/candidatos");
       router.refresh();
     } catch {

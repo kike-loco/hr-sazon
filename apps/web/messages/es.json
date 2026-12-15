@@ -24,6 +24,7 @@
     "home": "Inicio",
     "candidates": "Candidatos",
     "jobs": "Jobs",
+    "calendar": "Calendario",
     "graph": "Graph",
     "prefills": "Prefills",
     "settings": "Ajustes",
@@ -252,6 +253,18 @@
   "waTour": {
     "title": "Vincula WhatsApp",
     "description": "Este es el primer paso obligatorio. Escanea el código para asociar la cuenta."
+  },
+  "calendar": {
+    "title": "Calendario",
+    "lede": "Tu Google Calendar y próximas entrevistas.",
+    "embedTitle": "Google Calendar",
+    "upcoming": "Próximos",
+    "emptyUpcoming": "No hay eventos próximos.",
+    "openInGoogle": "Abrir en Google",
+    "reconnect": "Conecta Google Calendar otra vez (permisos de calendario en el login).",
+    "signInAgain": "Volver a entrar",
+    "loadError": "No se pudo cargar el calendario.",
+    "noEmail": "No hay email de sesión para embeber el calendario."
   },
   "settings": {
     "title": "Ajustes",

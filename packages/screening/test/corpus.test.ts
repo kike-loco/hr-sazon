@@ -278,6 +278,25 @@ test("silence after 36h and business hours", () => {
   assert.equal(businessHour(new Date("2026-12-08T03:00:00.000Z"), "ES"), false);
 });
 
+test("light FAQ answers contract and documents without leaving screening", () => {
+  const contract = chat(["Ana Ruiz", "¿qué tipo de contrato es?"]);
+  assert.match(lastReply(contract), /contrato|nómina|nomina|entrevista/i);
+  assert.equal(contract.status, "screening");
+  const docs = chat(["Luis Mora", "qué documentos necesito"]);
+  assert.match(lastReply(docs), /documento|identidad|DNI|pasaporte/i);
+});
+
+test("NL slot pick confirms interviewSlot", () => {
+  const done = chat([
+    "Ana Ruiz, tengo licencia, estoy en Madrid, tiempo completo, turno de mañana, 2 años en Glovo, empiezo mañana",
+  ]);
+  assert.equal(done.status, "hr_interview");
+  assert.equal(done.slots.length, 3);
+  const booked = runTurn(done, "el primero me queda", NOW).candidate;
+  assert.equal(booked.interviewSlot, done.slots[0]);
+  assert.match(lastReply(booked), /aparto|holding|invitaci/i);
+});
+
 test("on hold returns to screening when they write again", () => {
   const idle = person({ status: "on_hold" });
   const back = runTurn(idle, "sigo aquí, soy Ana Ruiz", NOW).candidate;

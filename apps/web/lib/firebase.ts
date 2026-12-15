@@ -1,7 +1,18 @@
 import { getApps, initializeApp, type FirebaseApp } from "firebase/app";
-import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithPopup } from "firebase/auth";
+import {
+  connectAuthEmulator,
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+} from "firebase/auth";
 
 const emulatorHost = process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST?.trim() ?? "";
+
+const CALENDAR_SCOPES = [
+  "https://www.googleapis.com/auth/calendar.events",
+  "https://www.googleapis.com/auth/calendar.readonly",
+] as const;
 
 export const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -44,9 +55,40 @@ function authClient(app: FirebaseApp) {
   return auth;
 }
 
-export async function googleIdToken(): Promise<string> {
+function googleProvider(): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  for (const scope of CALENDAR_SCOPES) provider.addScope(scope);
+  provider.setCustomParameters({ prompt: "consent", access_type: "offline" });
+  return provider;
+}
+
+export type GoogleSignInResult = {
+  idToken: string;
+  googleAccessToken?: string;
+};
+
+/** Google popup with Calendar scopes; returns Firebase ID token + Google OAuth access token. */
+export async function googleSignIn(): Promise<GoogleSignInResult> {
   const config = clientConfig();
   const app = getApps()[0] ?? initializeApp(config);
-  const result = await signInWithPopup(authClient(app), new GoogleAuthProvider());
-  return result.user.getIdToken();
+  const auth = authClient(app);
+  const result = await signInWithPopup(auth, googleProvider());
+  const idToken = await result.user.getIdToken();
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  const googleAccessToken = credential?.accessToken?.trim() || undefined;
+  return { idToken, googleAccessToken };
+}
+
+/** @deprecated Prefer googleSignIn for Calendar scopes. */
+export async function googleIdToken(): Promise<string> {
+  const { idToken } = await googleSignIn();
+  return idToken;
+}
+
+/** Clear Firebase client auth so the next login re-prompts Calendar consent. */
+export async function firebaseSignOut(): Promise<void> {
+  if (typeof window === "undefined") return;
+  const apps = getApps();
+  if (!apps[0]) return;
+  await signOut(authClient(apps[0]));
 }

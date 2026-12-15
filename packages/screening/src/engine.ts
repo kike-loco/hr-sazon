@@ -152,6 +152,7 @@ export type IntentName =
   | "disqualify"
   | "faq"
   | "schedule"
+  | "schedule_confirm"
   | "opt_out"
   | "guard"
   | "empty"
@@ -216,6 +217,8 @@ export type Candidate = {
   score?: number;
   reason?: string;
   slots: string[];
+  /** Confirmed interview slot from NL (e.g. "2026-12-15 10:00"). */
+  interviewSlot?: string;
   emotion: Emotion;
   nudgeSent: boolean;
   manualReason?: string;
@@ -403,6 +406,36 @@ const FAQ: { test: RegExp; es: string; en: string }[] = [
     test: /que horarios|qué horarios|turnos hay|what hours|which shifts/,
     es: "hay turnos de mañana, tarde y noche",
     en: "there are morning, afternoon and evening shifts",
+  },
+  {
+    test: /contrato|contract|nomina|nómina|payroll|indefinido/,
+    es: "el tipo de contrato y la nómina los explica el equipo en la entrevista",
+    en: "contract type and payroll get explained in the interview",
+  },
+  {
+    test: /documento|papeles|dni|nie|passport|pasaporte|id card/,
+    es: "para contratar hace falta un documento de identidad válido (DNI, NIE o pasaporte)",
+    en: "hiring needs a valid ID (national ID, residence card, or passport)",
+  },
+  {
+    test: /edad|años tengo|how old|minimum age|mayor de/,
+    es: "hace falta ser mayor de edad para el puesto",
+    en: "you need to be 18 or older for this role",
+  },
+  {
+    test: /propina|tips|propinas/,
+    es: "las propinas dependen del local; el detalle lo confirma el equipo",
+    en: "tips depend on the site; the team confirms the details",
+  },
+  {
+    test: /cobertura|zonas? (de )?reparto|delivery (area|zone)|donde repart|dónde repart/,
+    es: "repartimos en las ciudades donde tenemos local; si tu ciudad no sale, aún no hay cobertura",
+    en: "we deliver in cities where we have a site; if yours isn't listed, there's no coverage yet",
+  },
+  {
+    test: /vacaciones|holidays|dias libres|días libres|time off/,
+    es: "vacaciones y días libres se detallan con el contrato en la entrevista",
+    en: "time off is covered with the contract details in the interview",
   },
 ];
 
@@ -854,6 +887,45 @@ export function offerSlots(now: Date): string[] {
   return slots;
 }
 
+/** Parse NL choice against offered slots ("el primero", "2", date, partial match). */
+export function pickSlot(text: string, slots: string[]): string | undefined {
+  if (!slots.length) return undefined;
+  const folded = fold(text);
+  if (!folded.trim()) return undefined;
+
+  const ordinals: { test: RegExp; index: number }[] = [
+    { test: /\b(primer[oa]?|first|1o|1º|uno|#?\s*1)\b/, index: 0 },
+    { test: /\b(segund[oa]|second|2o|2º|dos|#?\s*2)\b/, index: 1 },
+    { test: /\b(tercer[oa]|third|3o|3º|tres|#?\s*3)\b/, index: 2 },
+  ];
+  for (const entry of ordinals) {
+    if (entry.test.test(folded) && slots[entry.index]) return slots[entry.index];
+  }
+
+  const iso = text.match(/\d{4}-\d{2}-\d{2}/);
+  if (iso) {
+    const hit = slots.find((slot) => slot.startsWith(iso[0]));
+    if (hit) return hit;
+  }
+
+  const dayMonth = folded.match(/\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/);
+  if (dayMonth) {
+    const day = dayMonth[1]!.padStart(2, "0");
+    const month = dayMonth[2]!.padStart(2, "0");
+    const hit = slots.find((slot) => slot.slice(5, 10) === `${month}-${day}` || slot.slice(8, 10) === day);
+    if (hit) return hit;
+  }
+
+  for (const slot of slots) {
+    if (folded.includes(fold(slot)) || folded.includes(fold(slot.slice(0, 10)))) return slot;
+  }
+
+  if (/^(ese|esa|ese hueco|that one|that|ok|vale|perfecto|me queda|me va|sirve)$/.test(folded)) {
+    return slots[0];
+  }
+  return undefined;
+}
+
 function confirms(text: string): boolean {
   return /^(si|yes|asi es|correcto|exacto|eso|that s right|yep)( es asi)?$/.test(fold(text));
 }
@@ -966,6 +1038,12 @@ export function compose(input: {
       ? `va, con esto ya quedas para entrevista. te puedo apartar ${when}. ¿cuál te queda?`
       : `you're through to an interview. I can hold ${when}. which one works?`;
   }
+  if (intent.name === "schedule_confirm") {
+    const when = (slots ?? [])[0] ?? "";
+    return es
+      ? `perfecto, te aparto ${when}. el equipo te manda la invitación al calendario.`
+      : `perfect, holding ${when}. the team will send the calendar invite.`;
+  }
   // No auto opener / profile-link preamble — recruiters trigger first contact manually.
   const question = askLine(intent.field ?? "fullName", language, emotion, intent.name === "reask");
   const bits: string[] = [];
@@ -981,7 +1059,7 @@ export function compose(input: {
 }
 
 export function planCadence(salt: number, text: string, intent: IntentName, ambiguous: boolean): Cadence {
-  const sensitive = intent === "disqualify" || intent === "opt_out" || intent === "schedule" || text.includes("http");
+  const sensitive = intent === "disqualify" || intent === "opt_out" || intent === "schedule" || intent === "schedule_confirm" || text.includes("http");
   const typo = !sensitive && salt % 17 === 0;
   const revoke = !sensitive && salt % 23 === 0;
   let body = text;
@@ -1118,6 +1196,30 @@ export function runTurn(candidate: Candidate, text: string, now = new Date(), or
     next.tokenActive = false;
     next.reason = "opt_out";
     tools.push("opt-out");
+  } else if (
+    (next.status === "hr_interview" || next.status === "technical_interview" || next.status === "final_interview")
+    && next.slots.length > 0
+    && !next.interviewSlot
+  ) {
+    const chosen = pickSlot(text, next.slots);
+    if (chosen) {
+      next.interviewSlot = chosen;
+      intent = { name: "schedule_confirm" };
+      tools.push("slots", "calendar");
+    } else {
+      const patch = extractPatch(text, now, next.awaiting);
+      const languageFaq = FAQ.find((entry) => entry.test.test(fold(text)));
+      if (languageFaq) {
+        intent = { name: "faq", field: next.awaiting, faq: languageFaq.es };
+        tools.push("faq");
+      } else if (patch.faq) {
+        intent = { name: "faq", field: next.awaiting, faq: patch.faq };
+        tools.push("faq");
+      } else {
+        intent = { name: "schedule" };
+        tools.push("slots");
+      }
+    }
   } else {
     const patch = extractPatch(text, now, next.awaiting);
     if (patch.city) tools.push("zone");
@@ -1204,13 +1306,16 @@ export function runTurn(candidate: Candidate, text: string, now = new Date(), or
 
   const first = next.messages.filter((message) => message.role === "assistant").length === 0;
   const link = publicProfileUrl(next.token, origin);
+  const composeSlots = intent.name === "schedule_confirm" && next.interviewSlot
+    ? [next.interviewSlot]
+    : next.slots;
   let spoken = "";
   for (let attempt = 0; attempt < 3; attempt += 1) {
     revisions = attempt;
     if (attempt === 0 && text.includes("FORCE_LEAK")) {
-      spoken = `fullName como modelo\n${compose({ intent, language: next.language, emotion: next.emotion, link, first, slots: next.slots })}`;
+      spoken = `fullName como modelo\n${compose({ intent, language: next.language, emotion: next.emotion, link, first, slots: composeSlots })}`;
     } else {
-      spoken = compose({ intent, language: next.language, emotion: next.emotion, link, first, slots: next.slots });
+      spoken = compose({ intent, language: next.language, emotion: next.emotion, link, first, slots: composeSlots });
     }
     if (screenOutput(spoken).ok) break;
   }

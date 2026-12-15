@@ -7,6 +7,7 @@ import {
   blankProfile,
   composeFullName,
   normalizeStatus,
+  pickSlot,
   runTurn,
   silenceDue,
   type Candidate,
@@ -24,6 +25,8 @@ import {
 import { bridgeSend, bridgeSendWithCadence } from "./bridge";
 import { buildDemoCandidates } from "./demo-candidates";
 import { dgraphConfigured, dgraphFetch } from "./dgraph";
+import { createInterviewEvent } from "./google-calendar";
+import { getGoogleCred } from "./google-cred-store";
 import {
   appendAssistantMessage,
   appendUserMessage,
@@ -418,6 +421,71 @@ async function resolveJobRequiredFields(candidate: Candidate): Promise<Job["requ
   return job?.requiredFields;
 }
 
+/** If the remote agent missed NL slot pick, apply local pickSlot. */
+function ensureInterviewSlot(before: Candidate, after: Candidate, text: string): Candidate {
+  if (after.interviewSlot?.trim()) return after;
+  if (before.interviewSlot?.trim()) return after;
+  const slots = after.slots?.length ? after.slots : before.slots;
+  if (!slots?.length) return after;
+  const interviewStatuses = new Set(["hr_interview", "technical_interview", "final_interview"]);
+  if (!interviewStatuses.has(after.status) && !interviewStatuses.has(before.status)) return after;
+  const chosen = pickSlot(text, slots);
+  if (!chosen) return after;
+  return { ...after, interviewSlot: chosen, slots: [...slots] };
+}
+
+/** When NL confirms a slot, create a Google Calendar invite for the owning recruiter. */
+async function maybeCreateInterviewInvite(
+  before: Candidate,
+  after: Candidate,
+): Promise<Candidate> {
+  const slot = after.interviewSlot?.trim();
+  if (!slot || slot === before.interviewSlot?.trim()) return after;
+  const recruiterId = after.recruiterId?.trim();
+  if (!recruiterId) return after;
+
+  const cred = await getGoogleCred(recruiterId);
+  const recruiterEmail = cred?.email?.trim();
+  if (!recruiterEmail || !cred?.accessToken) {
+    console.error(JSON.stringify({
+      type: "gcal.invite_skipped",
+      reason: "no_cred",
+      candidateId: after.id,
+      recruiterId,
+    }));
+    return after;
+  }
+
+  const name = after.profile.fullName
+    || composeFullName(after.profile.firstName, after.profile.lastName)
+    || after.phone
+    || after.id;
+  const result = await createInterviewEvent({
+    recruiterId,
+    recruiterEmail,
+    accessToken: cred.accessToken,
+    candidateName: name,
+    candidateEmail: after.profile.email,
+    slot,
+  });
+  if (!result.ok) {
+    console.error(JSON.stringify({
+      type: "gcal.invite_failed",
+      candidateId: after.id,
+      recruiterId,
+      error: result.error,
+    }));
+    return after;
+  }
+  console.info(JSON.stringify({
+    type: "gcal.invite_created",
+    candidateId: after.id,
+    recruiterId,
+    eventId: result.eventId,
+  }));
+  return after;
+}
+
 function localAgentTurn(candidate: Candidate, text: string): AgentTurnResult {
   // runTurn always pushes the user turn; if caller already appended it, strip first.
   const trimmed = text.trim();
@@ -510,6 +578,8 @@ export async function speak(id: string | undefined, text: string, channel: "web"
   } catch {
     next = runTurn(candidate, text, new Date(), process.env.PUBLIC_ORIGIN).candidate;
   }
+  next = ensureInterviewSlot(candidate, next, text);
+  next = await maybeCreateInterviewInvite(candidate, next);
   await save(next);
   return next;
 }
@@ -578,8 +648,16 @@ async function runScreeningTurn(candidate: Candidate, body: string): Promise<Can
     }));
     turn = localAgentTurn(candidate, body);
   }
-  let next = turn.candidate;
-  const reply = (turn.reply ?? turn.cadence?.text ?? "").trim();
+  let next = ensureInterviewSlot(candidate, turn.candidate, body);
+  next = await maybeCreateInterviewInvite(candidate, next);
+  let reply = (turn.reply ?? turn.cadence?.text ?? "").trim();
+  if (next.interviewSlot && next.interviewSlot !== candidate.interviewSlot) {
+    const es = next.language !== "en";
+    const confirm = es
+      ? `perfecto, te aparto ${next.interviewSlot}. el equipo te manda la invitación al calendario.`
+      : `perfect, holding ${next.interviewSlot}. the team will send the calendar invite.`;
+    if (!/aparto|holding|invitaci/i.test(reply)) reply = confirm;
+  }
   if (!reply) {
     console.error(JSON.stringify({
       type: "wa.inbound_empty_reply",
@@ -592,7 +670,7 @@ async function runScreeningTurn(candidate: Candidate, body: string): Promise<Can
   const cadence = turn.confirmStage === "fallback"
     ? { thinkMs: 1_200, typeMs: 900, text: reply }
     : (turn.cadence ?? { thinkMs: 2_000, typeMs: 1_200, text: reply });
-  return deliverWaReply(next, reply, cadence);
+  return deliverWaReply(next, reply, { ...cadence, text: reply });
 }
 
 export type ReceiveWhatsAppOptions = {
@@ -875,9 +953,11 @@ export async function postInAppMessage(
     return { ok: true, candidate: next };
   }
 
+  const beforeInvite = next;
   try {
     const turn = await throughAgent(next, text, { channel: "web" });
-    next = turn.candidate ?? next;
+    next = ensureInterviewSlot(beforeInvite, turn.candidate ?? next, text);
+    next = await maybeCreateInterviewInvite(beforeInvite, next);
     const reply = (turn.reply ?? turn.cadence?.text ?? "").trim();
     const last = next.messages[next.messages.length - 1];
     const already =
@@ -891,7 +971,8 @@ export async function postInAppMessage(
     return { ok: true, candidate: next, reply: reply || undefined };
   } catch {
     const local = localAgentTurn(next, text);
-    next = local.candidate;
+    next = ensureInterviewSlot(beforeInvite, local.candidate, text);
+    next = await maybeCreateInterviewInvite(beforeInvite, next);
     const reply = (local.reply ?? "").trim();
     const last = next.messages[next.messages.length - 1];
     const already =

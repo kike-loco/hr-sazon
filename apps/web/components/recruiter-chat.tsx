@@ -41,6 +41,7 @@ import { isLikelyWaLid } from "@/lib/phone";
 import type { Prefill } from "@/lib/prefills";
 import { enterPanel, leavePanel } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { trackEvent } from "@/lib/logrocket-client";
 import { startWaLinkTour } from "@/lib/wa-link-tour";
 import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
 import { sileo } from "sileo";
@@ -310,6 +311,7 @@ export function RecruiterChat({
       }
       const body = (await res.json()) as { candidate?: Candidate };
       if (body.candidate) setLocal(body.candidate);
+      trackEvent("auto_mode_toggled", { id: selected.id, enabled: next });
       if (next) sileo.success({ title: t("autoEnabled") });
       onRefresh();
     } catch {

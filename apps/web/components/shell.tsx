@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { firebaseSignOut } from "@/lib/firebase";
+import { identifyRecruiter, trackEvent } from "@/lib/logrocket-client";
 import { enter } from "@/lib/motion";
 import { AppSidebar } from "./app-sidebar";
 import { BrandLockup } from "./brand";
@@ -51,13 +53,28 @@ export function Shell({ children }: { children: React.ReactNode }) {
         setWho("");
         return;
       }
-      const body = (await response.json()) as { email: string };
+      const body = (await response.json()) as {
+        email: string;
+        name?: string;
+        uid?: string;
+      };
       setWho(body.email);
+      if (body.uid || body.email) {
+        identifyRecruiter({
+          uid: body.uid || body.email,
+          email: body.email,
+          name: body.name,
+        });
+      }
+      if (path === "/calendario") {
+        trackEvent("calendar_view_opened");
+      }
     });
   }, [path]);
 
   async function leave() {
     await fetch("/api/session", { method: "DELETE" });
+    await firebaseSignOut().catch(() => undefined);
     setWho("");
     router.push("/login");
     router.refresh();

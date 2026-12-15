@@ -19,6 +19,7 @@ import {
   type SalaryCurrency,
   type Status,
 } from "@sazon/screening";
+import { trackEvent } from "@/lib/logrocket-client";
 import { SALARY_CURRENCY_OPTIONS } from "@/lib/salary-currency";
 
 const PRONOUN_SUGGESTIONS = ["ella", "él", "elle", "she/her", "he/him", "they/them"] as const;
@@ -703,6 +704,13 @@ export function Board() {
       return;
     }
     const column = statusCopy(status).label;
+    if (current) {
+      trackEvent("candidate_status_changed", {
+        id,
+        from: current.status,
+        to: status,
+      });
+    }
     sileo.success({
       title: t("candidates.movedTo", {
         name: current ? labelOf(current, unnamed) : t("candidates.fichaFallback"),
@@ -1191,7 +1199,11 @@ export function Board() {
       </Dialog>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="dialog dialog-invite sm:max-w-md" showCloseButton={false} data-dialog="create-candidate">
+        <DialogContent
+          className="dialog dialog-create-candidate flex min-h-0 max-h-[min(84vh,36rem)] flex-col gap-4 overflow-hidden sm:max-w-md"
+          showCloseButton={false}
+          data-dialog="create-candidate"
+        >
           <form
             className="contents"
             onSubmit={(event) => {
@@ -1223,11 +1235,11 @@ export function Board() {
               });
             }}
           >
-            <DialogHeader>
+            <DialogHeader className="shrink-0">
               <DialogTitle data-dialog-title="create-candidate">{t("createCandidate.title")}</DialogTitle>
               <DialogDescription>{t("createCandidate.description")}</DialogDescription>
             </DialogHeader>
-            <div className="dialog-invite-body" style={{ height: "auto", maxHeight: "none" }}>
+            <div className="dialog-create-candidate-body">
               <label className="field">
                 {t("createCandidate.firstName")}
                 <Input name="firstName" data-field="create-first-name" autoComplete="given-name" required autoFocus />
@@ -1245,7 +1257,7 @@ export function Board() {
                 <PhoneCountryField name="phone" dataField="create-phone" defaultCountry="MX" />
               </label>
             </div>
-            <DialogFooter>
+            <DialogFooter className="shrink-0">
               <Button type="button" variant="outline" data-action="close-create" onClick={() => setCreateOpen(false)}>
                 {t("common.close")}
               </Button>
