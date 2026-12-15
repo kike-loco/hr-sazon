@@ -7,9 +7,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const TAG = "auto-sim-120-2026-12";
+const TAG = process.env.SIM_TAG || "auto-sim-120-v2-2026-12";
 const OUT = join(process.cwd(), ".temp/auto-mode-sim");
 const TARGET = 120;
+const MIN_MSGS = 8;
 
 const REQ = {
   FL: ["firstName", "lastName"],
@@ -33,21 +34,21 @@ const LAST = [
 
 /** Flavor → default terminal + min messages + scenario flags */
 const FLAVORS = [
-  { id: "happy_complete", terminal: "hired", minMessages: 8 },
-  { id: "refuse_then_continue", terminal: "hired", minMessages: 10, refuse: true },
-  { id: "refuse_then_reject", terminal: "rejected", minMessages: 8, refuse: true },
-  { id: "silence_recover", terminal: "hired", minMessages: 8, silence: "recover" },
-  { id: "silence_to_hold", terminal: "on_hold", minMessages: 6, silence: "hold" },
-  { id: "typo_confirm_yes", terminal: "hired", minMessages: 8, typo: "yes", needEmail: true },
-  { id: "typo_deny_retry", terminal: "hired", minMessages: 10, typo: "deny", needEmail: true },
-  { id: "pdf_bad_then_ok", terminal: "hired", minMessages: 8, pdf: "bad_then_ok", needCv: true },
-  { id: "pdf_fail_hold", terminal: "on_hold", minMessages: 6, pdf: "fail", needCv: true },
-  { id: "job_change_mid", terminal: "hired", minMessages: 8, jobChange: true },
-  { id: "hired_other_victim", terminal: "rejected", minMessages: 6, hiredOther: true },
-  { id: "opt_out_reject", terminal: "rejected", minMessages: 6, optOut: true },
-  { id: "rollback_forward", terminal: "hired", minMessages: 10, rollback: "once" },
-  { id: "rollback_then_hire", terminal: "hired", minMessages: 12, rollback: "twice" },
-  { id: "salary_distract_then_complete", terminal: "hired", minMessages: 8, salaryAsk: true },
+  { id: "happy_complete", terminal: "hired", minMessages: MIN_MSGS },
+  { id: "refuse_then_continue", terminal: "hired", minMessages: MIN_MSGS, refuse: true },
+  { id: "refuse_then_reject", terminal: "rejected", minMessages: MIN_MSGS, refuse: true },
+  { id: "silence_recover", terminal: "hired", minMessages: MIN_MSGS, silence: "recover" },
+  { id: "silence_to_hold", terminal: "on_hold", minMessages: MIN_MSGS, silence: "hold" },
+  { id: "typo_confirm_yes", terminal: "hired", minMessages: MIN_MSGS, typo: "yes", needEmail: true },
+  { id: "typo_deny_retry", terminal: "hired", minMessages: MIN_MSGS, typo: "deny", needEmail: true },
+  { id: "pdf_bad_then_ok", terminal: "hired", minMessages: MIN_MSGS, pdf: "bad_then_ok", needCv: true },
+  { id: "pdf_fail_hold", terminal: "on_hold", minMessages: MIN_MSGS, pdf: "fail", needCv: true },
+  { id: "job_change_mid", terminal: "hired", minMessages: MIN_MSGS, jobChange: true },
+  { id: "hired_other_victim", terminal: "rejected", minMessages: MIN_MSGS, hiredOther: true },
+  { id: "opt_out_reject", terminal: "rejected", minMessages: MIN_MSGS, optOut: true },
+  { id: "rollback_forward", terminal: "hired", minMessages: MIN_MSGS, rollback: "once" },
+  { id: "rollback_then_hire", terminal: "hired", minMessages: MIN_MSGS, rollback: "twice" },
+  { id: "salary_distract_then_complete", terminal: "hired", minMessages: MIN_MSGS, salaryAsk: true },
 ];
 
 function profileTurns(first, last, reqKey, extra = []) {
