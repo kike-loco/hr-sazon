@@ -101,6 +101,27 @@ export function isGenderOption(value: unknown): value is GenderOption {
   return typeof value === "string" && (GENDER_OPTIONS as string[]).includes(value);
 }
 
+/** Ficha fields the recruiter can mark as mandatory per candidate. */
+export const PROFILE_REQUIREABLE_FIELDS = [
+  "pronouns",
+  "gender",
+  "salaryExpectation",
+  "salaryCurrency",
+] as const;
+
+export type ProfileRequireableField = (typeof PROFILE_REQUIREABLE_FIELDS)[number];
+
+export function isProfileRequireableField(value: unknown): value is ProfileRequireableField {
+  return typeof value === "string"
+    && (PROFILE_REQUIREABLE_FIELDS as readonly string[]).includes(value);
+}
+
+export function normalizeRequiredProfileFields(raw: unknown): ProfileRequireableField[] {
+  if (!Array.isArray(raw)) return [];
+  const set = new Set(raw.filter(isProfileRequireableField));
+  return PROFILE_REQUIREABLE_FIELDS.filter((id) => set.has(id));
+}
+
 export type Profile = {
   fullName?: string;
   firstName?: string;
@@ -235,9 +256,151 @@ export type Candidate = {
   autoLastNudgeAt?: string;
   /** Sensitive value awaiting explicit yes/no before writing to profile. */
   pendingSensitiveConfirm?: { field: string; value: string };
+  /** Recruiter-marked mandatory ficha fields (pronouns/gender/salary/currency). */
+  requiredProfileFields?: ProfileRequireableField[];
   createdAt: string;
   updatedAt: string;
 };
+
+export function profileRequireableLabelEs(field: ProfileRequireableField): string {
+  const labels: Record<ProfileRequireableField, string> = {
+    pronouns: "pronombres",
+    gender: "género",
+    salaryExpectation: "expectativa salarial",
+    salaryCurrency: "moneda",
+  };
+  return labels[field];
+}
+
+export function profileRequireableLabelEn(field: ProfileRequireableField): string {
+  const labels: Record<ProfileRequireableField, string> = {
+    pronouns: "pronouns",
+    gender: "gender",
+    salaryExpectation: "salary expectation",
+    salaryCurrency: "currency",
+  };
+  return labels[field];
+}
+
+export function hasProfileRequireableField(
+  profile: Profile,
+  field: ProfileRequireableField,
+): boolean {
+  switch (field) {
+    case "pronouns":
+      return Boolean(profile.pronouns?.trim());
+    case "gender":
+      return Boolean(profile.gender && String(profile.gender).trim());
+    case "salaryExpectation":
+      return profile.salaryExpectation !== undefined && Number.isFinite(profile.salaryExpectation);
+    case "salaryCurrency":
+      return isSalaryCurrency(profile.salaryCurrency);
+    default:
+      return true;
+  }
+}
+
+/** Required profile fields still empty on this candidate. */
+export function missingRequiredProfileFields(
+  candidate: Pick<Candidate, "profile" | "requiredProfileFields">,
+): ProfileRequireableField[] {
+  const required = normalizeRequiredProfileFields(candidate.requiredProfileFields);
+  return required.filter((field) => !hasProfileRequireableField(candidate.profile, field));
+}
+
+/** Pipeline ranks used to detect forward status moves (excludes terminal routes). */
+const FORWARD_STATUS_ORDER: readonly Status[] = [
+  "sourcing",
+  "interested",
+  "screening",
+  "hr_interview",
+  "technical_interview",
+  "final_interview",
+  "offer",
+  "hired",
+];
+
+/** True when moving deeper into the active pipeline (not rejected/on_hold). */
+export function isForwardStatusMove(from: Status, to: Status): boolean {
+  if (to === "rejected" || to === "on_hold") return false;
+  const fromIdx = FORWARD_STATUS_ORDER.indexOf(from);
+  const toIdx = FORWARD_STATUS_ORDER.indexOf(to);
+  if (toIdx < 0) return false;
+  if (fromIdx < 0) return toIdx >= 0;
+  return toIdx > fromIdx;
+}
+
+/** Pull pronouns / gender / salary / currency from free-text CD replies. */
+export function extractProfileRequireable(text: string): Partial<Profile> {
+  const folded = fold(text);
+  const patch: Partial<Profile> = {};
+
+  const pronounHit = text.match(
+    /\b(ella|él|el|elle|ellos|ellas|she\/her|he\/him|they\/them|she|he|they)\b/i,
+  );
+  if (pronounHit) {
+    const raw = pronounHit[1]!.toLowerCase();
+    const map: Record<string, string> = {
+      el: "él",
+      él: "él",
+      ella: "ella",
+      elle: "elle",
+      she: "she/her",
+      "she/her": "she/her",
+      he: "he/him",
+      "he/him": "he/him",
+      they: "they/them",
+      "they/them": "they/them",
+    };
+    patch.pronouns = map[raw] ?? pronounHit[1];
+  }
+
+  if (/\b(mujer|woman|female)\b/.test(folded)) patch.gender = "woman";
+  else if (/\b(hombre|man|male)\b/.test(folded) && !/\bwoman\b/.test(folded)) patch.gender = "man";
+  else if (/\b(no ?binari[oa]|non[ -]?binary)\b/.test(folded)) patch.gender = "non_binary";
+  else if (/\b(prefiero no|prefer not)\b/.test(folded)) patch.gender = "prefer_not";
+
+  const currencyHit = text.toUpperCase().match(/\b(USD|EUR|MXN|ARS|COL)\b/);
+  if (currencyHit && isSalaryCurrency(currencyHit[1])) {
+    patch.salaryCurrency = currencyHit[1];
+  }
+
+  const amountHit = folded.match(
+    /(?:\$|sueldo|salario|expectativa|salary|pago)?\s*(\d{2,3}(?:[.,]\d{3})+|\d{4,7})(?:\s*(?:usd|eur|mxn|ars|col|pesos?|euros?|dolares?|dollars?))?/,
+  );
+  if (amountHit) {
+    const digits = amountHit[1]!.replace(/[^\d]/g, "");
+    const parsed = Number(digits);
+    if (Number.isFinite(parsed) && parsed > 0) patch.salaryExpectation = parsed;
+  }
+
+  if (!patch.salaryCurrency) {
+    if (/\b(pesos?|mxn)\b/.test(folded)) patch.salaryCurrency = "MXN";
+    else if (/\b(euros?|eur)\b/.test(folded)) patch.salaryCurrency = "EUR";
+    else if (/\b(dolares?|dollars?|usd)\b/.test(folded)) patch.salaryCurrency = "USD";
+  }
+
+  return patch;
+}
+
+export function mergeProfileRequireable(profile: Profile, patch: Partial<Profile>): Profile {
+  const next: Profile = { ...profile, attempts: { ...profile.attempts } };
+  if (patch.pronouns !== undefined) {
+    const value = patch.pronouns.trim();
+    if (value) next.pronouns = value;
+  }
+  if (patch.gender !== undefined) {
+    const value = String(patch.gender).trim();
+    if (value) next.gender = value;
+  }
+  if (patch.salaryExpectation !== undefined && Number.isFinite(patch.salaryExpectation)) {
+    next.salaryExpectation = patch.salaryExpectation;
+  }
+  if (patch.salaryCurrency !== undefined && isSalaryCurrency(patch.salaryCurrency)) {
+    next.salaryCurrency = patch.salaryCurrency;
+  }
+  return next;
+}
 
 export const FIELDS = [
   "fullName",

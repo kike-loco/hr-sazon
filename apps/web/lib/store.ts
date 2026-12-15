@@ -6,6 +6,11 @@ import {
   applyProfileForm,
   blankProfile,
   composeFullName,
+  extractProfileRequireable,
+  isForwardStatusMove,
+  mergeProfileRequireable,
+  missingRequiredProfileFields,
+  normalizeRequiredProfileFields,
   normalizeStatus,
   pickSlot,
   runTurn,
@@ -13,6 +18,7 @@ import {
   type Candidate,
   type InvitedBy,
   type Profile,
+  type ProfileRequireableField,
   type Status,
 } from "@sazon/screening";
 import { ORGANIZATION_ID } from "./auth";
@@ -34,6 +40,8 @@ import {
   jobChangeNotifyMessage,
   planAutoSilence,
   positionFilledNotifyMessage,
+  requiredProfileAskMessage,
+  requiredProfileThanksMessage,
   silenceNudgeText,
   statusNotifyMessage,
 } from "./auto-mode";
@@ -99,7 +107,33 @@ async function dgraphQuery(query: string): Promise<{ uid: string; payload: strin
 }
 
 function hydrateCandidate(raw: Candidate): Candidate {
-  return { ...raw, status: normalizeStatus(raw.status) };
+  const requiredProfileFields = normalizeRequiredProfileFields(raw.requiredProfileFields);
+  return {
+    ...raw,
+    status: normalizeStatus(raw.status),
+    ...(requiredProfileFields.length ? { requiredProfileFields } : { requiredProfileFields: undefined }),
+  };
+}
+
+/** Apply CD free-text into marked profile fields; optionally thank / re-ask in auto mode. */
+function applyRequiredProfileFromCdText(candidate: Candidate, text: string): Candidate {
+  const missingBefore = missingRequiredProfileFields(candidate);
+  if (!missingBefore.length) return candidate;
+  const patch = extractProfileRequireable(text);
+  if (!Object.keys(patch).length) return candidate;
+  let next: Candidate = {
+    ...candidate,
+    profile: mergeProfileRequireable(candidate.profile, patch),
+    updatedAt: new Date().toISOString(),
+  };
+  const missingAfter = missingRequiredProfileFields(next);
+  if (!next.autoMode || missingAfter.length >= missingBefore.length) return next;
+  const body = missingAfter.length === 0
+    ? requiredProfileThanksMessage()
+    : requiredProfileAskMessage(missingAfter);
+  const last = next.messages[next.messages.length - 1];
+  if (last?.role === "assistant" && last.body.trim() === body.trim()) return next;
+  return appendAssistantMessage(next, body);
 }
 
 async function readAll(): Promise<Candidate[]> {
@@ -649,6 +683,7 @@ async function runScreeningTurn(candidate: Candidate, body: string): Promise<Can
     turn = localAgentTurn(candidate, body);
   }
   let next = ensureInterviewSlot(candidate, turn.candidate, body);
+  next = applyRequiredProfileFromCdText(next, body);
   next = await maybeCreateInterviewInvite(candidate, next);
   let reply = (turn.reply ?? turn.cadence?.text ?? "").trim();
   if (next.interviewSlot && next.interviewSlot !== candidate.interviewSlot) {
@@ -799,13 +834,19 @@ export async function receiveWhatsAppMessage(
 
 export type MoveCandidateResult =
   | { ok: true; candidate: Candidate }
-  | { ok: false; error: "missing" | "job" };
+  | { ok: false; error: "missing" | "job" | "required_fields"; missing?: ProfileRequireableField[] };
 
 export async function moveCandidate(id: string, status: Status, manualReason?: string): Promise<MoveCandidateResult> {
   const candidate = await getCandidate(id);
   if (!candidate) return { ok: false, error: "missing" };
   if (statusRequiresJob(status) && !candidate.jobId?.trim()) {
     return { ok: false, error: "job" };
+  }
+  if (isForwardStatusMove(candidate.status, status)) {
+    const missing = missingRequiredProfileFields(candidate);
+    if (missing.length) {
+      return { ok: false, error: "required_fields", missing };
+    }
   }
   let next: Candidate = {
     ...candidate,
@@ -948,15 +989,38 @@ export async function postInAppMessage(
     autoLastNudgeAt: undefined,
   };
 
+  const profilePatch = extractProfileRequireable(text);
+  const awaitingRequired = missingRequiredProfileFields(next).length > 0
+    && Object.keys(profilePatch).length > 0;
+
   if (!next.autoMode) {
+    next = applyRequiredProfileFromCdText(next, text);
     await save(next);
     return { ok: true, candidate: next };
+  }
+
+  // When the CD is answering marked-required ficha fields, skip the screening agent
+  // and only collect + thank/re-ask.
+  if (awaitingRequired) {
+    next = applyRequiredProfileFromCdText(next, text);
+    await save(next);
+    const last = next.messages[next.messages.length - 1];
+    return {
+      ok: true,
+      candidate: next,
+      reply: last?.role === "assistant" ? last.body : undefined,
+    };
   }
 
   const beforeInvite = next;
   try {
     const turn = await throughAgent(next, text, { channel: "web" });
     next = ensureInterviewSlot(beforeInvite, turn.candidate ?? next, text);
+    next = {
+      ...next,
+      requiredProfileFields: beforeInvite.requiredProfileFields,
+      profile: mergeProfileRequireable(next.profile, profilePatch),
+    };
     next = await maybeCreateInterviewInvite(beforeInvite, next);
     const reply = (turn.reply ?? turn.cadence?.text ?? "").trim();
     const last = next.messages[next.messages.length - 1];
@@ -972,6 +1036,11 @@ export async function postInAppMessage(
   } catch {
     const local = localAgentTurn(next, text);
     next = ensureInterviewSlot(beforeInvite, local.candidate, text);
+    next = {
+      ...next,
+      requiredProfileFields: beforeInvite.requiredProfileFields,
+      profile: mergeProfileRequireable(next.profile, profilePatch),
+    };
     next = await maybeCreateInterviewInvite(beforeInvite, next);
     const reply = (local.reply ?? "").trim();
     const last = next.messages[next.messages.length - 1];
@@ -998,14 +1067,42 @@ export type UpdateFichaResult =
   | { ok: true; candidate: Candidate }
   | { ok: false; error: "missing" };
 
-/** Recruiter-owned ficha fields (name, salary, notes) without pipeline side effects. */
+/** Recruiter-owned ficha fields (name, salary, notes) + optional required toggles. */
 export async function updateCandidateFicha(
   id: string,
   form: Partial<Profile>,
+  options?: { requiredProfileFields?: ProfileRequireableField[] },
 ): Promise<UpdateFichaResult> {
   const candidate = await getCandidate(id);
   if (!candidate) return { ok: false, error: "missing" };
-  const next = applyFichaFields(candidate, form, new Date());
+  let next = applyFichaFields(candidate, form, new Date());
+  if (options && "requiredProfileFields" in options) {
+    const required = normalizeRequiredProfileFields(options.requiredProfileFields);
+    next = {
+      ...next,
+      ...(required.length ? { requiredProfileFields: required } : { requiredProfileFields: undefined }),
+    };
+    if (!required.length) delete next.requiredProfileFields;
+  }
+  const missing = missingRequiredProfileFields(next);
+  if (next.autoMode && missing.length) {
+    const ask = requiredProfileAskMessage(missing);
+    const last = next.messages[next.messages.length - 1];
+    const already = last?.role === "assistant" && last.body.trim() === ask.trim();
+    if (ask && !already) {
+      next = appendAssistantMessage(next, ask);
+      if (next.phone && next.recruiterId) {
+        try {
+          await sendWhatsApp(next.phone, ask, next.recruiterId);
+        } catch {
+          next = {
+            ...next,
+            waOutbox: [...(next.waOutbox ?? []), ask],
+          };
+        }
+      }
+    }
+  }
   await save(next);
   return { ok: true, candidate: next };
 }

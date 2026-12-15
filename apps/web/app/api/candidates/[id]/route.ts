@@ -4,6 +4,7 @@ import {
   isGenderOption,
   isSalaryCurrency,
   isStatus,
+  normalizeRequiredProfileFields,
   type Profile,
   type SalaryCurrency,
   type Status,
@@ -68,7 +69,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     notes?: string;
     salaryExpectation?: number | string | null;
     salaryCurrency?: SalaryCurrency | string | null;
+    requiredProfileFields?: unknown;
   };
+
+  const hasRequiredToggles = "requiredProfileFields" in body;
 
   const autoModeOnly = typeof body.autoMode === "boolean"
     && body.status === undefined
@@ -76,7 +80,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     && body.firstName === undefined && body.lastName === undefined
     && body.pronouns === undefined && body.gender === undefined
     && body.notes === undefined && body.salaryExpectation === undefined
-    && body.salaryCurrency === undefined;
+    && body.salaryCurrency === undefined
+    && !hasRequiredToggles;
   if (autoModeOnly) {
     const updated = await setCandidateAutoMode(id, body.autoMode!);
     if (!updated.ok) return NextResponse.json({ error: "missing" }, { status: 404 });
@@ -160,8 +165,15 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }
     hasFicha = true;
   }
-  if (hasFicha && body.status === undefined) {
-    const updated = await updateCandidateFicha(id, fichaPatch);
+  if ((hasFicha || hasRequiredToggles) && body.status === undefined) {
+    const requiredProfileFields = hasRequiredToggles
+      ? normalizeRequiredProfileFields(body.requiredProfileFields)
+      : undefined;
+    const updated = await updateCandidateFicha(
+      id,
+      fichaPatch,
+      hasRequiredToggles ? { requiredProfileFields } : undefined,
+    );
     if (!updated.ok) return NextResponse.json({ error: "missing" }, { status: 404 });
     return NextResponse.json({ candidate: updated.candidate });
   }
@@ -185,6 +197,12 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   if (!result.ok) {
     if (result.error === "job") {
       return NextResponse.json({ error: "job" }, { status: 400 });
+    }
+    if (result.error === "required_fields") {
+      return NextResponse.json(
+        { error: "required_fields", missing: result.missing ?? [] },
+        { status: 400 },
+      );
     }
     return NextResponse.json({ error: "missing" }, { status: 404 });
   }

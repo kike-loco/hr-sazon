@@ -1,4 +1,5 @@
-import type { Candidate, Status } from "@sazon/screening";
+import type { Candidate, ProfileRequireableField, Status } from "@sazon/screening";
+import { profileRequireableLabelEs } from "@sazon/screening";
 
 export const AUTO_RETRY_2H_MS = 2 * 3_600_000;
 export const AUTO_RETRY_5H_MS = 5 * 3_600_000;
@@ -32,6 +33,22 @@ export function positionFilledNotifyMessage(): string {
 /** Follow-up posted in-thread (and WA when linked) right when Auto Mode is turned on. */
 export function autoModeEnableFollowUpMessage(): string {
   return "hola, te escribo para dar seguimiento a tu postulación — ¿sigues interesado/a y tienes un momento para completar unos datos?";
+}
+
+/** Ask the candidate for every missing recruiter-marked profile field. */
+export function requiredProfileAskMessage(missing: ProfileRequireableField[]): string {
+  if (!missing.length) return "";
+  const labels = missing.map((field) => profileRequireableLabelEs(field));
+  if (labels.length === 1) {
+    return `para seguir me falta tu ${labels[0]} — ¿me lo compartes?`;
+  }
+  const last = labels[labels.length - 1];
+  const head = labels.slice(0, -1).join(", ");
+  return `para seguir me faltan: ${head} y ${last}. ¿me los compartes?`;
+}
+
+export function requiredProfileThanksMessage(): string {
+  return "gracias, con eso me alcanza por ahora";
 }
 
 export function lastUserMessageAt(candidate: Candidate): Date | null {

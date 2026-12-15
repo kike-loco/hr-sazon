@@ -6,6 +6,8 @@ import {
   AUTO_RETRY_5H_MS,
   autoModeEnableFollowUpMessage,
   planAutoSilence,
+  requiredProfileAskMessage,
+  requiredProfileThanksMessage,
   statusNotifyMessage,
 } from "./auto-mode.ts";
 
@@ -59,4 +61,13 @@ test("statusNotifyMessage covers screening", () => {
 
 test("autoModeEnableFollowUpMessage asks for follow-up", () => {
   assert.match(autoModeEnableFollowUpMessage(), /seguimiento|interesad/i);
+});
+
+test("requiredProfileAskMessage lists all missing fields", () => {
+  assert.match(requiredProfileAskMessage(["pronouns"]), /pronombres/i);
+  const multi = requiredProfileAskMessage(["pronouns", "gender", "salaryExpectation"]);
+  assert.match(multi, /pronombres/i);
+  assert.match(multi, /género|genero/i);
+  assert.match(multi, /expectativa/i);
+  assert.match(requiredProfileThanksMessage(), /gracias/i);
 });
