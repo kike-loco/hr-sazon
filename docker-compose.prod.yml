@@ -2,7 +2,27 @@
 # Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
 
 services:
+  # HR Dgraph Alpha: previously OOM'd at 768m with restart:no → /candidatos 500s.
+  dgraph-zero:
+    restart: unless-stopped
+    mem_limit: 384m
+
+  dgraph:
+    restart: unless-stopped
+    mem_limit: 1536m
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf http://127.0.0.1:8080/health >/dev/null || exit 1",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
   web:
+    restart: unless-stopped
     build:
       args:
         NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: ""

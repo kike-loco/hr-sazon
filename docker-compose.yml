@@ -45,7 +45,8 @@ services:
     volumes:
       - dgraph_zero:/dgraph
     networks: [hr]
-    mem_limit: 256m
+    restart: unless-stopped
+    mem_limit: 384m
 
   dgraph:
     container_name: sazon-hr-dgraph
@@ -67,9 +68,22 @@ services:
       - dgraph_alpha:/dgraph
       - ./deploy/dgraph/acl_secret:/dgraph/acl_secret:ro
     depends_on:
-      - dgraph-zero
+      dgraph-zero:
+        condition: service_started
     networks: [hr]
-    mem_limit: 768m
+    # 768m OOM'd under Auto Mode sim load; keep headroom for payload writes.
+    restart: unless-stopped
+    mem_limit: 1536m
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf http://127.0.0.1:8080/health >/dev/null || wget -qO- http://127.0.0.1:8080/health >/dev/null || exit 1",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
 
   # One-shot: schema + ACL groups/users (hr-web, hr-mastra, hr-wa).
   dgraph-acl-init:
@@ -79,7 +93,8 @@ services:
     environment:
       <<: *dgraph-acl-env
     depends_on:
-      - dgraph
+      dgraph:
+        condition: service_healthy
     networks: [hr]
     restart: "on-failure"
     mem_limit: 128m
