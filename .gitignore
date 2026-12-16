@@ -7,6 +7,7 @@ data
 !.env.example
 !.env.example
 .temp
+test-results
 apps/web/public/uploads
 services/wa-bridge/data
 __pycache__/
