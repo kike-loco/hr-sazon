@@ -41,8 +41,11 @@ Compose (`name: Sazon-HR`):
 | `wa` | `sazon-hr-wa` | 8088 | sesión viva WhatsApp Web (Baileys) |
 
 ```bash
+scripts/docker-pull.sh
 docker compose up --build
 ```
+
+`scripts/docker-pull.sh` baja las imágenes pinneadas: `dgraph/dgraph:v24.1.0`, `node:22-bookworm-slim` y `python:3.12-slim`. Dgraph no se versiona como tarball.
 
 Prod: `https://hr-sazon.raggen.ai` — ver `docs/deploy.md`.
 
