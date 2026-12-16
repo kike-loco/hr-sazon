@@ -1,0 +1,1 @@
+"""HR-Sazón FastAPI surface."""

@@ -9,6 +9,9 @@ data
 .temp
 apps/web/public/uploads
 services/wa-bridge/data
+__pycache__/
+*.py[cod]
+*$py.class
 *.log
 .DS_Store
 .vercel
