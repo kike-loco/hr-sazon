@@ -11,6 +11,8 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       STORE_PATH: "data/e2e-store.json",
+      DGRAPH_URL: "",
+      PYTHON_API_URL: "",
       PUBLIC_ORIGIN: "https://hr.raggen.ai",
       E2E_AUTH: "1",
       FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099",

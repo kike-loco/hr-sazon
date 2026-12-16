@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { GraphGate } from "@/components/graph-gate";
 
 function studioTarget() {
   // Always HTTPS — http://smith.langchain.com redirects oddly (:443) and breaks deep links.
@@ -19,5 +19,5 @@ function studioTarget() {
 
 /** Entry to LangGraph Studio (top-level; Smith blocks iframes). */
 export default function GraphPage() {
-  redirect(studioTarget());
+  return <GraphGate studioUrl={studioTarget()} />;
 }

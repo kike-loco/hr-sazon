@@ -44,6 +44,7 @@ import { cn } from "@/lib/utils";
 import { trackEvent } from "@/lib/logrocket-client";
 import { startWaLinkTour } from "@/lib/wa-link-tour";
 import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
+import { announceWaReady } from "@/lib/wa-ready";
 import { sileo } from "sileo";
 
 type Health = {
@@ -516,6 +517,7 @@ export function RecruiterChat({
                     />
                   </label>
                 ) : null}
+                {linked ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -527,6 +529,7 @@ export function RecruiterChat({
                 >
                   <XIcon className="h-4 w-4" aria-hidden="true" />
                 </Button>
+                ) : null}
               </div>
             </div>
             {selected ? (
@@ -610,6 +613,7 @@ export function RecruiterChat({
                       tourRef.current?.destroy();
                       tourRef.current = null;
                       setSimulated(true);
+                      announceWaReady();
                       onWaLinked?.();
                     }}
                   >

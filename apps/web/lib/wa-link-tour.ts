@@ -53,6 +53,7 @@ export function startWaLinkTour(copy: {
     showProgress: false,
     animate: !reducedMotion(),
     popoverClass: POPOVER_CLASS,
+    disableActiveInteraction: false,
     onPopoverRender: (popover) => {
       injectWaMark(popover.title);
     },
@@ -64,6 +65,52 @@ export function startWaLinkTour(copy: {
           title: copy.title,
           description: copy.description,
           showButtons: [],
+        },
+      },
+    ],
+  });
+  tour.drive();
+  return tour;
+}
+
+/** Other recruiter routes: missing WA setup, with a button that navigates there. */
+export function startWaSetupTour(copy: {
+  title: string;
+  description: string;
+  action: string;
+  onSetup: () => void;
+}): { destroy: () => void } {
+  const theme = readDriverTheme();
+  const goSetup = () => {
+    copy.onSetup();
+  };
+  const tour = driver({
+    ...theme,
+    allowClose: false,
+    showProgress: false,
+    animate: !reducedMotion(),
+    popoverClass: POPOVER_CLASS,
+    showButtons: ["next"],
+    nextBtnText: copy.action,
+    doneBtnText: copy.action,
+    disableActiveInteraction: true,
+    onNextClick: goSetup,
+    onPopoverRender: (popover) => {
+      injectWaMark(popover.title);
+      popover.nextButton.setAttribute("data-action", "wa-setup");
+    },
+    steps: [
+      {
+        element: "#contenido",
+        disableActiveInteraction: true,
+        popover: {
+          popoverClass: POPOVER_CLASS,
+          title: copy.title,
+          description: copy.description,
+          showButtons: ["next"],
+          nextBtnText: copy.action,
+          doneBtnText: copy.action,
+          onNextClick: goSetup,
         },
       },
     ],

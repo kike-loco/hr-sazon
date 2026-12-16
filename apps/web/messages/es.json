@@ -254,7 +254,10 @@
   },
   "waTour": {
     "title": "Vincula WhatsApp",
-    "description": "Este es el primer paso obligatorio. Escanea el código para asociar la cuenta."
+    "description": "Este es el primer paso obligatorio. Escanea el código para asociar la cuenta.",
+    "setupTitle": "Falta el setup de WhatsApp",
+    "setupDescription": "Esta página queda bloqueada hasta vincular WhatsApp. Puedes seguir usando las demás rutas y abrir Candidatos para terminar el setup.",
+    "setupAction": "Ir al setup de WhatsApp"
   },
   "calendar": {
     "title": "Calendario",
@@ -309,7 +312,8 @@
     "empty": "Aún no hay prefills. Añade uno arriba."
   },
   "graph": {
-    "title": "Graph"
+    "title": "Graph",
+    "waitingSetup": "Vincula WhatsApp desde Candidatos antes de abrir Graph Studio."
   },
   "notFound": {
     "title": "No encontrado",

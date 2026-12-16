@@ -1,5 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 
+/** Native kanban drag uses HTML5 dataTransfer, which mouse moves do not always start. */
+async function dropCard(page: Page, card: ReturnType<Page["locator"]>, lane: ReturnType<Page["locator"]>) {
+  const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+  await card.dispatchEvent("dragstart", { dataTransfer });
+  await lane.dispatchEvent("dragover", { dataTransfer });
+  await lane.dispatchEvent("drop", { dataTransfer });
+  await card.dispatchEvent("dragend", { dataTransfer });
+}
+
 /** Board flows assume WhatsApp is linked so the QR tour does not block the kanban. */
 async function login(page: Page) {
   const response = await page.request.post("/api/session", { data: { e2e: true } });
@@ -27,16 +36,17 @@ test("chat qualifies, drag moves the card, and a bad token stays shut", async ({
   await page.locator('[data-field="message"]').fill("Ana Ruiz, tengo licencia, estoy en Madrid, tiempo completo, turno de mañana, 2 años en Glovo, empiezo mañana");
   await page.locator('[data-action="send"]').click();
   await expect(page.getByText(/entrevista|apartar/)).toBeVisible();
-  const bubble = page.locator(".bubble").filter({ hasText: "perfil?t=" });
-  await expect(bubble).toBeVisible();
-  const token = (await bubble.innerText()).split("t=")[1]?.split(/\s/)[0];
+  const listed = await page.request.get("/api/candidates");
+  expect(listed.ok()).toBeTruthy();
+  const listedBody = (await listed.json()) as { candidates: { token?: string; profile?: { fullName?: string } }[] };
+  const token = listedBody.candidates.find((candidate) => candidate.profile?.fullName === "Ana Ruiz")?.token;
   expect(token).toBeTruthy();
 
   await page.goto("/perfil?t=not-a-real-token");
   await expect(page.locator('[data-alert="profile-token"]')).toBeVisible();
 
   await page.goto("/candidatos");
-  const card = page.getByRole("button", { name: /Ana Ruiz/ }).first();
+  const card = page.locator("button.card[data-candidate]").filter({ hasText: /Ana Ruiz/ }).first();
   await expect(card).toBeVisible();
   const anaId = await card.getAttribute("data-candidate");
   expect(anaId).toBeTruthy();
@@ -55,19 +65,11 @@ test("chat qualifies, drag moves the card, and a bad token stays shut", async ({
   const assign = await page.request.patch(`/api/candidates/${anaId}`, { data: { jobId } });
   expect(assign.ok()).toBeTruthy();
   await page.reload();
-  await expect(page.getByRole("button", { name: /Ana Ruiz/ }).first()).toBeVisible();
+  await expect(page.locator("button.card[data-candidate]").filter({ hasText: /Ana Ruiz/ }).first()).toBeVisible();
 
-  const cardAfter = page.getByRole("button", { name: /Ana Ruiz/ }).first();
-  await page.waitForTimeout(300);
-  const source = await cardAfter.boundingBox();
-  const target = await page.locator('[data-status="screening"]').boundingBox();
-  if (!source || !target) throw new Error("drag boxes");
-  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(source.x + source.width / 2 + 12, source.y + 8, { steps: 4 });
-  await page.mouse.move(target.x + target.width / 2, target.y + 110, { steps: 18 });
-  await page.mouse.up();
-  await expect(page.locator('[data-status="screening"]').getByRole("button", { name: /Ana Ruiz/ })).toBeVisible();
+  const cardAfter = page.locator("button.card[data-candidate]").filter({ hasText: /Ana Ruiz/ }).first();
+  await dropCard(page, cardAfter, page.locator('.column[data-status="screening"]'));
+  await expect(page.locator('[data-status="screening"] button.card[data-candidate]').filter({ hasText: /Ana Ruiz/ })).toBeVisible();
 
   await page.goto(`/candidatos?c=${anaId}`);
   await expect(page.locator("aside.side")).toBeVisible();
@@ -76,24 +78,17 @@ test("chat qualifies, drag moves the card, and a bad token stays shut", async ({
   await expect(page.locator(".dialog-candidate .moves")).toHaveCount(0);
   await expect(page.locator(".dialog-candidate button.status-chip")).toHaveCount(0);
   await page.locator('[data-action="close-ficha"]').click();
+  await page.locator('[data-action="close-chat"]').click();
+  await expect(page.locator("aside.side")).toHaveCount(0);
 
   const screeningCard = page
-    .locator('[data-status="screening"]')
-    .getByRole("button", { name: /Ana Ruiz/ });
-  await page.waitForTimeout(300);
-  const rejectSource = await screeningCard.boundingBox();
-  const rejectTarget = await page
-    .locator('[data-status="outcomes"] [data-status="rejected"]')
-    .boundingBox();
-  if (!rejectSource || !rejectTarget) throw new Error("drag boxes");
-  await page.mouse.move(rejectSource.x + rejectSource.width / 2, rejectSource.y + rejectSource.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(rejectSource.x + rejectSource.width / 2 + 12, rejectSource.y + 8, { steps: 4 });
-  await page.mouse.move(rejectTarget.x + rejectTarget.width / 2, rejectTarget.y + 80, { steps: 18 });
-  await page.mouse.up();
+    .locator('[data-status="screening"] button.card[data-candidate]')
+    .filter({ hasText: /Ana Ruiz/ });
+  const rejectLane = page.locator('[data-status="outcomes"] [data-status="rejected"]');
+  await dropCard(page, screeningCard, rejectLane);
   await page.locator('[data-field="discard-reason"]').fill("fuera de perfil");
   await page.locator('[data-action="confirm-discard"]').click();
-  await expect(page.locator('[data-status="outcomes"] [data-status="rejected"]').getByRole("button", { name: /Ana Ruiz/ })).toBeVisible();
+  await expect(page.locator('[data-status="outcomes"] [data-status="rejected"] button.card[data-candidate]').filter({ hasText: /Ana Ruiz/ })).toBeVisible();
 
   await page.goto(`/perfil?t=${token}`);
   await expect(page.locator('[data-page-title="profile"]')).toBeVisible();
@@ -105,10 +100,11 @@ test("ficha can permanently delete a contact after warning", async ({ page }) =>
   await page.locator('[data-field="invite-phone-country"]').selectOption("ES");
   await page.locator('[data-field="invite-phone"]').fill("600444333");
   await page.locator('[data-action="send-invite"]').click();
-  await expect(page.getByRole("button", { name: /\+34600444333/ })).toBeVisible();
+  await expect(page.getByText(/On the board in Sourcing|En el tablero en Sourcing/)).toBeVisible();
   await page.locator('[data-action="close-invite"]').click();
-
-  const card = page.getByRole("button", { name: /\+34600444333/ }).first();
+  await expect(page.locator('[data-dialog="invite"]')).toHaveCount(0);
+  const card = page.locator("button.card[data-candidate]").filter({ hasText: /\+34600444333/ }).first();
+  await expect(card).toBeVisible();
   await card.click();
   await expect(page.locator("aside.side")).toBeVisible();
   await page.locator('[data-action="view-ficha"]').first().click();
@@ -119,35 +115,28 @@ test("ficha can permanently delete a contact after warning", async ({ page }) =>
   await expect(page.getByRole("button", { name: /\+34600444333/ })).toHaveCount(0);
 });
 
-test("moving to screening without a job is rejected", async ({ page, request }) => {
+test("moving to screening without a job is rejected", async ({ page }) => {
   await login(page);
   await page.locator('[data-action="invite"]').click();
   await page.locator('[data-field="invite-phone-country"]').selectOption("ES");
   await page.locator('[data-field="invite-phone"]').fill("600777888");
   await page.locator('[data-action="send-invite"]').click();
-  await expect(page.getByRole("button", { name: /\+34600777888/ })).toBeVisible();
+  await expect(page.getByText(/On the board in Sourcing|En el tablero en Sourcing/)).toBeVisible();
   await page.locator('[data-action="close-invite"]').click();
-
-  const card = page.getByRole("button", { name: /\+34600777888/ }).first();
+  await expect(page.locator('[data-dialog="invite"]')).toHaveCount(0);
+  const card = page.locator("button.card[data-candidate]").filter({ hasText: /\+34600777888/ }).first();
+  await expect(card).toBeVisible();
   const candidateId = await card.getAttribute("data-candidate");
   expect(candidateId).toBeTruthy();
 
-  const blocked = await request.patch(`/api/candidates/${candidateId}`, {
+  const blocked = await page.request.patch(`/api/candidates/${candidateId}`, {
     data: { status: "screening" },
   });
   expect(blocked.status()).toBe(400);
   expect((await blocked.json()).error).toBe("job");
 
-  await page.waitForTimeout(300);
-  const source = await card.boundingBox();
-  const target = await page.locator('[data-status="screening"]').boundingBox();
-  if (!source || !target) throw new Error("drag boxes");
-  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(source.x + source.width / 2 + 12, source.y + 8, { steps: 4 });
-  await page.mouse.move(target.x + target.width / 2, target.y + 110, { steps: 18 });
-  await page.mouse.up();
-  await expect(page.locator('[data-status="sourcing"]').getByRole("button", { name: /\+34600777888/ })).toBeVisible();
+  await dropCard(page, card, page.locator('.column[data-status="screening"]'));
+  await expect(page.locator('.column[data-status="sourcing"] button.card[data-candidate]').filter({ hasText: /\+34600777888/ })).toBeVisible();
 });
 
 test("discard asks for a reason, invite creates a phone, and whatsapp inbound records without auto-reply", async ({ page, request }) => {
@@ -165,13 +154,18 @@ test("discard asks for a reason, invite creates a phone, and whatsapp inbound re
   await expect(page.getByText("sin licencia vigente")).toBeVisible();
 
   await page.goto("/candidatos");
-  await expect(page.locator('[data-status="outcomes"] [data-status="rejected"]').getByRole("button", { name: /Luis Mora/ })).toBeVisible();
+  await expect(
+    page.locator('[data-status="outcomes"] [data-status="rejected"] button.card[data-candidate]').filter({ hasText: /Luis Mora/ }),
+  ).toBeVisible();
 
   await page.locator('[data-action="invite"]').click();
   await page.locator('[data-field="invite-phone-country"]').selectOption("ES");
   await page.locator('[data-field="invite-phone"]').fill("600111222");
   await page.locator('[data-action="send-invite"]').click();
-  await expect(page.getByRole("button", { name: /\+34600111222/ })).toBeVisible();
+  await expect(page.getByText(/On the board in Sourcing|En el tablero en Sourcing/)).toBeVisible();
+  await page.locator('[data-action="close-invite"]').click();
+  await expect(page.locator('[data-dialog="invite"]')).toHaveCount(0);
+  await expect(page.locator("button.card[data-candidate]").filter({ hasText: /\+34600111222/ })).toBeVisible();
 
   const inboundDenied = await request.post("/api/wa/inbound", {
     data: { from: "+34600000000", text: "hola, soy Marta Díaz" },
@@ -187,7 +181,34 @@ test("discard asks for a reason, invite creates a phone, and whatsapp inbound re
   // WhatsApp inbound is human-driven: store the user text, never auto-reply.
   expect(body.reply).toBe("");
   await page.goto("/candidatos");
-  await expect(page.getByRole("button", { name: /\+34600000000/ })).toBeVisible();
+  await expect(page.locator("button.card[data-candidate]").filter({ hasText: /Marta Díaz/ })).toBeVisible();
+});
+
+test("without WhatsApp, other routes stay navigable and the setup tour sends the recruiter to Candidates", async ({ page }) => {
+  await page.request.post("/api/session", { data: { e2e: true } });
+  await page.route("**/api/wa/status", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ready: false, bridge: false }),
+    }),
+  );
+  await page.addInitScript(() => sessionStorage.removeItem("hr-wa-simulated-link"));
+  await page.goto("/candidatos");
+  await expect(page.locator("#wa-qr")).toBeVisible();
+  await expect(page.locator(".desk")).toHaveAttribute("data-wa-board-locked", "true");
+  await expect(page.locator('[data-action="invite"]')).toBeVisible();
+  await page.locator('[data-nav="jobs"]').click();
+  await expect(page).toHaveURL(/\/jobs/);
+  await expect(page.locator("#contenido")).toHaveAttribute("data-wa-content", "locked");
+  await expect(page.locator(".driver-popover-hr")).toBeVisible();
+  await expect(page.locator('[data-action="wa-setup"]')).toBeVisible();
+  await expect(page.locator('[data-page-title="jobs"]')).toBeVisible();
+  await page.locator('[data-nav="settings"]').click();
+  await expect(page).toHaveURL(/\/settings/);
+  await expect(page.locator(".driver-popover-hr")).toBeVisible();
+  await page.locator('[data-action="wa-setup"]').click();
+  await expect(page).toHaveURL(/\/candidatos/);
+  await expect(page.locator("#wa-qr")).toBeVisible();
 });
 
 test("login is only the mark and Google, and the QR tour cannot be skipped", async ({ page }) => {
@@ -238,11 +259,11 @@ test("board nav has no Conversaciones link and chat toggles from a card", async 
   await page.locator('[data-field="invite-phone-country"]').selectOption("ES");
   await page.locator('[data-field="invite-phone"]').fill("600999888");
   await page.locator('[data-action="send-invite"]').click();
-  await expect(page.getByRole("button", { name: /\+34600999888/ })).toBeVisible();
+  await expect(page.getByText(/On the board in Sourcing|En el tablero en Sourcing/)).toBeVisible();
   await page.locator('[data-action="close-invite"]').click();
   await expect(page.locator('[data-dialog="invite"]')).toHaveCount(0);
-
-  const card = page.getByRole("button", { name: /\+34600999888/ }).first();
+  const card = page.locator("button.card[data-candidate]").filter({ hasText: /\+34600999888/ }).first();
+  await expect(card).toBeVisible();
   await card.click();
   const chat = page.locator("aside.side");
   await expect(chat).toBeVisible();

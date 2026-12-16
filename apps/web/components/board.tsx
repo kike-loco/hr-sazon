@@ -72,7 +72,7 @@ import { Stage } from "@/components/stage";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { JobCombobox } from "@/components/job-combobox";
 import { celebrateHire } from "@/lib/confetti-hire";
-import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
+import { announceWaReady, fetchWaReady, WA_READY_EVENT } from "@/lib/wa-ready";
 import { hydrateJobs, type Job } from "@/lib/jobs";
 import {
   BOARD_COLUMNS,
@@ -603,7 +603,10 @@ export function Board() {
   const fichaScrollRef = useRef<HTMLDivElement | null>(null);
   const boardFades = useScrollFades(boardScrollRef, phase === "ready");
   const fichaFades = useScrollFades(fichaScrollRef, Boolean(fichaId) && detailPhase === "ready");
-  const markWaLinked = useCallback(() => setWaReady(true), []);
+  const markWaLinked = useCallback(() => {
+    setWaReady(true);
+    announceWaReady();
+  }, []);
 
   const loadJobs = useCallback(async () => {
     try {
@@ -676,44 +679,24 @@ export function Board() {
   useEffect(() => {
     let stop = false;
     async function checkWa() {
-      try {
-        const controller = new AbortController();
-        const abortTimer = window.setTimeout(() => controller.abort(), 12_000);
-        const response = await fetch("/api/wa/status", {
-          cache: "no-store",
-          credentials: "same-origin",
-          signal: controller.signal,
-        });
-        window.clearTimeout(abortTimer);
-        if (!response.ok || stop) {
-          if (!stop) {
-            setWaReady(false);
-            setChatOpen(true);
-          }
-          return;
-        }
-        const body = (await response.json()) as { ready?: boolean };
-        let simulated = false;
-        if (ALLOW_WA_SIMULATE) {
-          try {
-            simulated = sessionStorage.getItem("hr-wa-simulated-link") === "1";
-          } catch {
-            /* ignore */
-          }
-        }
-        const ready = Boolean(body.ready) || simulated;
-        setWaReady(ready);
-        if (!ready) setChatOpen(true);
-      } catch {
-        if (!stop) {
-          setWaReady(false);
-          setChatOpen(true);
-        }
-      }
+      const controller = new AbortController();
+      const abortTimer = window.setTimeout(() => controller.abort(), 12_000);
+      const ready = await fetchWaReady(controller.signal);
+      window.clearTimeout(abortTimer);
+      if (stop) return;
+      setWaReady(ready);
+      if (!ready) setChatOpen(true);
+    }
+    function onReady() {
+      if (!stop) setWaReady(true);
     }
     void checkWa();
+    const timer = window.setInterval(() => void checkWa(), 4000);
+    window.addEventListener(WA_READY_EVENT, onReady);
     return () => {
       stop = true;
+      window.clearInterval(timer);
+      window.removeEventListener(WA_READY_EVENT, onReady);
     };
   }, []);
 
@@ -981,6 +964,7 @@ export function Board() {
   }
 
   function closeChat() {
+    if (waReady === false) return;
     setChatOpen(false);
     setChatId(null);
     const url = new URL(window.location.href);
@@ -1009,8 +993,11 @@ export function Board() {
 
   return (
     <>
-      <div className={`desk${chatOpen || chatPresent ? " desk-chat-open" : ""}`}>
-      <div>
+      <div
+        className={`desk${chatOpen || chatPresent ? " desk-chat-open" : ""}`}
+        data-wa-board-locked={waReady === false ? "true" : undefined}
+      >
+      <div inert={waReady === false ? true : undefined}>
       <div className="row toolbar board-toolbar">
         <button
           className="primary btn-with-icon"

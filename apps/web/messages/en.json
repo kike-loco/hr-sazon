@@ -254,7 +254,10 @@
   },
   "waTour": {
     "title": "Link WhatsApp",
-    "description": "This is the required first step. Scan the code to link the account."
+    "description": "This is the required first step. Scan the code to link the account.",
+    "setupTitle": "WhatsApp setup is missing",
+    "setupDescription": "This page stays locked until WhatsApp is linked. You can keep using the other routes, then open Candidates to finish setup.",
+    "setupAction": "Go to WhatsApp setup"
   },
   "calendar": {
     "title": "Calendar",
@@ -309,7 +312,8 @@
     "empty": "No prefills yet. Add one above."
   },
   "graph": {
-    "title": "Graph"
+    "title": "Graph",
+    "waitingSetup": "Link WhatsApp from Candidates before opening Graph Studio."
   },
   "notFound": {
     "title": "Not found",

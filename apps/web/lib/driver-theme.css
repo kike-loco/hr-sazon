@@ -11,6 +11,38 @@
   --driver-overlay-opacity: 0.58;
 }
 
+/* driver.js paints an SVG path with inline pointer-events:auto, which beats
+   stylesheet pointer-events:none. Keep the overlay visual-only so recruiter
+   chrome stays clickable during WA tours. */
+.driver-overlay,
+.driver-overlay * {
+  pointer-events: none !important;
+}
+
+.driver-popover.driver-popover-hr,
+.driver-popover.driver-popover-hr * {
+  pointer-events: auto !important;
+}
+
+body.driver-active .driver-active-element,
+body.driver-active .driver-active-element *,
+body.driver-active .skip,
+body.driver-active .skip *,
+body.driver-active [data-slot="sidebar"],
+body.driver-active [data-slot="sidebar"] *,
+body.driver-active [data-slot="sidebar-inset"] > header,
+body.driver-active [data-slot="sidebar-inset"] > header * {
+  pointer-events: auto !important;
+}
+
+.wrap[data-wa-content="locked"] {
+  opacity: 0.55;
+}
+
+.desk[data-wa-board-locked="true"] > div:first-child {
+  opacity: 0.55;
+}
+
 .driver-popover.driver-popover-hr {
   color: var(--popover-foreground);
   background-color: var(--popover);
