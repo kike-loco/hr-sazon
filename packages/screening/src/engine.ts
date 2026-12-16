@@ -258,6 +258,8 @@ export type Candidate = {
   pendingSensitiveConfirm?: { field: string; value: string };
   /** Recruiter-marked mandatory ficha fields (pronouns/gender/salary/currency). */
   requiredProfileFields?: ProfileRequireableField[];
+  /** Per-candidate screening requirements. Overrides the linked job when set. */
+  requiredFields?: ScreeningFieldId[];
   createdAt: string;
   updatedAt: string;
 };

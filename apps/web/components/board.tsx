@@ -14,14 +14,19 @@ import {
   GENDER_OPTIONS,
   isGenderOption,
   isSalaryCurrency,
+  LOCKED_REQUIRED_FIELDS,
+  normalizeRequiredFields,
   normalizeRequiredProfileFields,
   PROFILE_REQUIREABLE_FIELDS,
+  SCREENING_FIELD_IDS,
+  type ScreeningFieldId,
   type Candidate,
   type GenderOption,
   type ProfileRequireableField,
   type SalaryCurrency,
   type Status,
 } from "@sazon/screening";
+import { effectiveRequiredFields } from "@/lib/job-requirements";
 import { trackEvent } from "@/lib/logrocket-client";
 import { SALARY_CURRENCY_OPTIONS } from "@/lib/salary-currency";
 
@@ -137,6 +142,12 @@ function FichaBody({
   jobSearch,
   jobEmpty,
   jobUnavailable,
+  jobFieldsLabel,
+  jobFieldsHint,
+  jobFieldLabel,
+  jobFieldLocked,
+  jobFieldRequired,
+  jobFieldOptional,
   firstNameLabel,
   lastNameLabel,
   pronounsLabel,
@@ -154,6 +165,7 @@ function FichaBody({
   profileBusy,
   cvBusy,
   onAssignJob,
+  onSaveJobFields,
   onSaveProfile,
   onUploadCv,
 }: {
@@ -174,6 +186,12 @@ function FichaBody({
   jobSearch: string;
   jobEmpty: string;
   jobUnavailable: string;
+  jobFieldsLabel: string;
+  jobFieldsHint: string;
+  jobFieldLabel: (field: ScreeningFieldId) => string;
+  jobFieldLocked: string;
+  jobFieldRequired: string;
+  jobFieldOptional: string;
   firstNameLabel: string;
   lastNameLabel: string;
   pronounsLabel: string;
@@ -191,6 +209,7 @@ function FichaBody({
   profileBusy: boolean;
   cvBusy: boolean;
   onAssignJob: (jobId: string) => void;
+  onSaveJobFields: (fields: ScreeningFieldId[]) => void;
   onSaveProfile: (fields: {
     firstName: string;
     lastName: string;
@@ -234,6 +253,10 @@ function FichaBody({
   const [requiredFields, setRequiredFields] = useState<ProfileRequireableField[]>(
     normalizeRequiredProfileFields(detail.requiredProfileFields),
   );
+  const linkedJob = jobs.find((job) => job.id === detail.jobId);
+  const [jobRequiredFields, setJobRequiredFields] = useState<ScreeningFieldId[]>(
+    effectiveRequiredFields(detail.requiredFields, linkedJob?.requiredFields),
+  );
 
   useEffect(() => {
     const nextParts = (() => {
@@ -262,7 +285,20 @@ function FichaBody({
       isSalaryCurrency(detail.profile.salaryCurrency) ? detail.profile.salaryCurrency : "USD",
     );
     setRequiredFields(normalizeRequiredProfileFields(detail.requiredProfileFields));
-  }, [detail.id, detail.profile, detail.requiredProfileFields]);
+    const job = jobs.find((item) => item.id === detail.jobId);
+    setJobRequiredFields(effectiveRequiredFields(detail.requiredFields, job?.requiredFields));
+  }, [detail.id, detail.jobId, detail.profile, detail.requiredFields, detail.requiredProfileFields, jobs]);
+
+  function toggleJobRequired(field: ScreeningFieldId, checked: boolean) {
+    if ((LOCKED_REQUIRED_FIELDS as readonly string[]).includes(field)) return;
+    const next = normalizeRequiredFields(
+      checked
+        ? [...jobRequiredFields, field]
+        : jobRequiredFields.filter((id) => id !== field),
+    );
+    setJobRequiredFields(next);
+    onSaveJobFields(next);
+  }
 
   function toggleRequired(field: ProfileRequireableField, checked: boolean) {
     setRequiredFields((current) => {
@@ -520,6 +556,36 @@ function FichaBody({
           data-field="candidate-job"
           onChange={onAssignJob}
         />
+        {detail.jobId ? (
+          <div className="ficha-job-fields" data-field="candidate-job-fields">
+            <p className="ficha-job-fields-label">{jobFieldsLabel}</p>
+            <p className="lede">{jobFieldsHint}</p>
+            <div className="jobs-required-grid">
+              {SCREENING_FIELD_IDS.map((field) => {
+                const locked = (LOCKED_REQUIRED_FIELDS as readonly string[]).includes(field);
+                const checked = jobRequiredFields.includes(field);
+                return (
+                  <label
+                    key={field}
+                    className="jobs-chip"
+                    data-locked={locked ? "true" : "false"}
+                    data-on={checked ? "true" : "false"}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={locked || jobBusy}
+                      data-required-field={field}
+                      onChange={(event) => toggleJobRequired(field, event.target.checked)}
+                    />
+                    <span>{jobFieldLabel(field)}</span>
+                    <em>{locked ? jobFieldLocked : checked ? jobFieldRequired : jobFieldOptional}</em>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
       </div>
       <section className="ficha-cv settings-field" aria-label={cvLabel}>
         <span>{cvLabel}</span>
@@ -833,6 +899,30 @@ export function Board() {
     }
   }
 
+  async function saveJobFields(candidateId: string, requiredFields: ScreeningFieldId[]) {
+    setJobBusy(true);
+    try {
+      const response = await fetch(`/api/candidates/${candidateId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ requiredFields }),
+      });
+      if (!response.ok) {
+        sileo.error({ title: t("ficha.jobFieldsSaveError") });
+        return;
+      }
+      const body = (await response.json()) as { candidate: Candidate };
+      setDetail(body.candidate);
+      setCandidates((items) =>
+        items.map((item) => (item.id === candidateId ? body.candidate : item)),
+      );
+    } catch {
+      sileo.error({ title: t("ficha.jobFieldsSaveError") });
+    } finally {
+      setJobBusy(false);
+    }
+  }
+
   async function saveFichaProfile(
     candidateId: string,
     fields: {
@@ -1139,6 +1229,12 @@ export function Board() {
                     jobSearch={t("ficha.jobSearch")}
                     jobEmpty={t("ficha.jobEmpty")}
                     jobUnavailable={t("ficha.jobUnavailable")}
+                    jobFieldsLabel={t("ficha.jobFields")}
+                    jobFieldsHint={t("ficha.jobFieldsHint")}
+                    jobFieldLabel={(field) => t(`jobs.fields.${field}`)}
+                    jobFieldLocked={t("jobs.requiredLocked")}
+                    jobFieldRequired={t("jobs.requiredOn")}
+                    jobFieldOptional={t("jobs.optional")}
                     firstNameLabel={t("ficha.firstName")}
                     lastNameLabel={t("ficha.lastName")}
                     pronounsLabel={t("ficha.pronouns")}
@@ -1156,6 +1252,7 @@ export function Board() {
                     profileBusy={profileBusy}
                     cvBusy={cvBusy}
                     onAssignJob={(jobId) => void assignJob(detail.id, jobId)}
+                    onSaveJobFields={(fields) => void saveJobFields(detail.id, fields)}
                     onSaveProfile={(fields) => void saveFichaProfile(detail.id, fields)}
                     onUploadCv={(file) => void uploadFichaCv(detail.id, file)}
                   />

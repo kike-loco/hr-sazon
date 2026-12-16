@@ -6,6 +6,7 @@ import {
   isJobAssignable,
   normalizeJobStatus,
 } from "../lib/jobs.ts";
+import { effectiveRequiredFields } from "../lib/job-requirements.ts";
 
 test("normalizeJobStatus defaults missing/invalid to open", () => {
   assert.equal(normalizeJobStatus(undefined), "open");
@@ -64,4 +65,15 @@ test("hydrateJobs keeps open rows assignable for ficha picker", () => {
   );
   assert.equal(hydrateJob({ not: "a job" }), null);
   assert.deepEqual(hydrateJobs(null), []);
+});
+
+test("effectiveRequiredFields prefers a candidate override over the job list", () => {
+  assert.deepEqual(
+    effectiveRequiredFields(["cv"], ["firstName", "lastName", "hasLicense", "city"]),
+    ["firstName", "lastName", "cv"],
+  );
+  assert.deepEqual(
+    effectiveRequiredFields(undefined, ["city", "hasLicense"]),
+    ["firstName", "lastName", "hasLicense", "city"],
+  );
 });

@@ -13,6 +13,22 @@ JOBS_PATH = Path(os.environ.get("JOBS_PATH", "data/jobs.json"))
 PREFILLS_PATH = Path(os.environ.get("PREFILLS_PATH", "data/prefills.json"))
 ORGANIZATION_ID = "hr-challenge"
 
+SCREENING_FIELDS = [
+    "firstName",
+    "lastName",
+    "email",
+    "hasLicense",
+    "idDocumentType",
+    "city",
+    "availability",
+    "schedule",
+    "experience",
+    "startDate",
+    "noticePeriodDays",
+    "cv",
+]
+LOCKED_REQUIRED_FIELDS = ["firstName", "lastName"]
+
 STATUSES_NEED_JOB = {
     "interested",
     "screening",
@@ -277,31 +293,100 @@ def move_candidate(candidate_id: str, status: str, manual_reason: str | None = N
     return save_candidate(next_row), None
 
 
+def normalize_required_fields(raw: Any) -> list[str]:
+    chosen = set(LOCKED_REQUIRED_FIELDS)
+    if isinstance(raw, list):
+        for item in raw:
+            if item in SCREENING_FIELDS:
+                chosen.add(str(item))
+    return [field for field in SCREENING_FIELDS if field in chosen]
+
+
 def list_jobs() -> list[dict[str, Any]]:
-    return _read_json(JOBS_PATH, "jobs")
+    rows = _read_json(JOBS_PATH, "jobs")
+    for row in rows:
+        row["requiredFields"] = normalize_required_fields(row.get("requiredFields"))
+        if row.get("status") not in {"open", "filled", "closed", "on_hold"}:
+            row["status"] = "open"
+    return rows
 
 
-def create_job(payload: dict[str, Any]) -> dict[str, Any] | None:
-    title = str(payload.get("title") or "").strip()
-    jd_url = str(payload.get("jdUrl") or "").strip()
-    contact = str(payload.get("contact") or "").strip()
+def get_job(job_id: str) -> dict[str, Any] | None:
+    wanted = (job_id or "").strip()
+    if not wanted:
+        return None
+    for row in list_jobs():
+        if row.get("id") == wanted:
+            return row
+    return None
+
+
+def job_fields(payload: dict[str, Any], current: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    base = current or {}
+    title = str(payload.get("title") if "title" in payload else base.get("title") or "").strip()
+    jd_url = str(payload.get("jdUrl") if "jdUrl" in payload else base.get("jdUrl") or "").strip()
+    contact = str(payload.get("contact") if "contact" in payload else base.get("contact") or "").strip()
     if not title or not jd_url or not contact:
         return None
-    job = {
-        "id": str(uuid.uuid4()),
+    status = payload.get("status") if "status" in payload else base.get("status") or "open"
+    if status not in {"open", "filled", "closed", "on_hold"}:
+        status = "open"
+    required = payload.get("requiredFields") if "requiredFields" in payload else base.get("requiredFields")
+    return {
         "title": title,
         "jdUrl": jd_url,
         "contact": contact,
-        "location": str(payload.get("location") or "").strip(),
-        "employmentType": str(payload.get("employmentType") or "").strip(),
-        "notes": str(payload.get("notes") or "").strip(),
-        "status": payload.get("status") or "open",
-        "updatedAt": _now(),
+        "location": str(payload.get("location") if "location" in payload else base.get("location") or "").strip(),
+        "employmentType": str(
+            payload.get("employmentType") if "employmentType" in payload else base.get("employmentType") or ""
+        ).strip(),
+        "notes": str(payload.get("notes") if "notes" in payload else base.get("notes") or "").strip(),
+        "status": status,
+        "requiredFields": normalize_required_fields(required),
     }
+
+
+def create_job(payload: dict[str, Any]) -> dict[str, Any] | None:
+    fields = job_fields(payload)
+    if not fields:
+        return None
+    job = {"id": str(uuid.uuid4()), **fields, "updatedAt": _now()}
     rows = list_jobs()
     rows.append(job)
     _write_json(JOBS_PATH, "jobs", rows)
     return job
+
+
+def update_job(job_id: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+    rows = list_jobs()
+    for index, row in enumerate(rows):
+        if row.get("id") != job_id:
+            continue
+        fields = job_fields(payload, row)
+        if not fields:
+            return None
+        next_row = {**row, **fields, "updatedAt": _now()}
+        rows[index] = next_row
+        _write_json(JOBS_PATH, "jobs", rows)
+        return next_row
+    return None
+
+
+def delete_job(job_id: str) -> bool:
+    rows = list_jobs()
+    next_rows = [row for row in rows if row.get("id") != job_id]
+    if len(next_rows) == len(rows):
+        return False
+    _write_json(JOBS_PATH, "jobs", next_rows)
+    return True
+
+
+def candidate_required_fields(candidate: dict[str, Any]) -> list[str]:
+    raw = candidate.get("requiredFields")
+    if isinstance(raw, list):
+        return normalize_required_fields(raw)
+    job = get_job(str(candidate.get("jobId") or ""))
+    return normalize_required_fields(job.get("requiredFields") if job else [])
 
 
 def list_prefills() -> list[dict[str, Any]]:

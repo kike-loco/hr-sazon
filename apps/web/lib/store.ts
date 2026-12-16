@@ -10,6 +10,7 @@ import {
   isForwardStatusMove,
   mergeProfileRequireable,
   missingRequiredProfileFields,
+  normalizeRequiredFields,
   normalizeRequiredProfileFields,
   normalizeStatus,
   pickSlot,
@@ -45,6 +46,7 @@ import {
   silenceNudgeText,
   statusNotifyMessage,
 } from "./auto-mode";
+import { effectiveRequiredFields } from "./job-requirements";
 import { isJobAssignable, type Job } from "./jobs";
 import { getJob } from "./jobs-store";
 import { isLikelyWaLid, normalizePhone, phonesMatch } from "./phone";
@@ -108,10 +110,14 @@ async function dgraphQuery(query: string): Promise<{ uid: string; payload: strin
 
 function hydrateCandidate(raw: Candidate): Candidate {
   const requiredProfileFields = normalizeRequiredProfileFields(raw.requiredProfileFields);
+  const requiredFields = Array.isArray(raw.requiredFields)
+    ? normalizeRequiredFields(raw.requiredFields)
+    : undefined;
   return {
     ...raw,
     status: normalizeStatus(raw.status),
     ...(requiredProfileFields.length ? { requiredProfileFields } : { requiredProfileFields: undefined }),
+    ...(requiredFields ? { requiredFields } : { requiredFields: undefined }),
   };
 }
 
@@ -452,7 +458,7 @@ async function resolveJobRequiredFields(candidate: Candidate): Promise<Job["requ
   const jobId = candidate.jobId?.trim();
   if (!jobId) return undefined;
   const job = await getJob(jobId);
-  return job?.requiredFields;
+  return effectiveRequiredFields(candidate.requiredFields, job?.requiredFields);
 }
 
 /** If the remote agent missed NL slot pick, apply local pickSlot. */
@@ -916,18 +922,40 @@ export async function assignCandidateJob(
     ...candidate,
     updatedAt: new Date().toISOString(),
   };
-  if (trimmed) next.jobId = trimmed;
-  else delete next.jobId;
+  if (trimmed) {
+    next.jobId = trimmed;
+    const job = await getJob(trimmed);
+    if (trimmed !== prevJob || !Array.isArray(candidate.requiredFields)) {
+      next.requiredFields = effectiveRequiredFields(undefined, job?.requiredFields);
+      next.seenRequiredFields = [];
+    }
+  } else {
+    delete next.jobId;
+    delete next.requiredFields;
+  }
 
   if (candidate.autoMode && trimmed && trimmed !== prevJob) {
     const job = await getJob(trimmed);
-    next = {
-      ...next,
-      seenRequiredFields: [],
-    };
     next = appendAssistantMessage(next, jobChangeNotifyMessage(job?.title));
   }
 
+  await save(next);
+  return { ok: true, candidate: next };
+}
+
+export async function setCandidateRequiredFields(
+  id: string,
+  requiredFields: unknown,
+): Promise<UpdateFichaResult> {
+  const candidate = await getCandidate(id);
+  if (!candidate) return { ok: false, error: "missing" };
+  if (!candidate.jobId?.trim()) return { ok: false, error: "missing" };
+  const next: Candidate = {
+    ...candidate,
+    requiredFields: normalizeRequiredFields(requiredFields),
+    seenRequiredFields: [],
+    updatedAt: new Date().toISOString(),
+  };
   await save(next);
   return { ok: true, candidate: next };
 }

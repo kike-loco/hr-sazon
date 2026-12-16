@@ -17,6 +17,7 @@ import {
   getCandidate,
   moveCandidate,
   setCandidateAutoMode,
+  setCandidateRequiredFields,
   updateCandidateFicha,
 } from "@/lib/store";
 
@@ -70,9 +71,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     salaryExpectation?: number | string | null;
     salaryCurrency?: SalaryCurrency | string | null;
     requiredProfileFields?: unknown;
+    requiredFields?: unknown;
   };
 
   const hasRequiredToggles = "requiredProfileFields" in body;
+  const hasJobRequiredFields = "requiredFields" in body;
 
   const autoModeOnly = typeof body.autoMode === "boolean"
     && body.status === undefined
@@ -81,7 +84,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     && body.pronouns === undefined && body.gender === undefined
     && body.notes === undefined && body.salaryExpectation === undefined
     && body.salaryCurrency === undefined
-    && !hasRequiredToggles;
+    && !hasRequiredToggles
+    && !hasJobRequiredFields;
   if (autoModeOnly) {
     const updated = await setCandidateAutoMode(id, body.autoMode!);
     if (!updated.ok) return NextResponse.json({ error: "missing" }, { status: 404 });
@@ -93,11 +97,30 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     && body.pronouns === undefined && body.gender === undefined
     && body.notes === undefined && body.salaryExpectation === undefined
     && body.salaryCurrency === undefined
-    && body.autoMode === undefined) {
+    && body.autoMode === undefined
+    && !hasRequiredToggles
+    && !hasJobRequiredFields) {
     const jobId = body.jobId === null || body.jobId === "" ? null : String(body.jobId);
     const assigned = await assignCandidateJob(id, jobId);
     if (!assigned.ok) return assignErrorResponse(assigned.error);
     return NextResponse.json({ candidate: assigned.candidate });
+  }
+
+  if (hasJobRequiredFields && body.status === undefined
+    && body.firstName === undefined && body.lastName === undefined
+    && body.pronouns === undefined && body.gender === undefined
+    && body.notes === undefined && body.salaryExpectation === undefined
+    && body.salaryCurrency === undefined
+    && body.autoMode === undefined
+    && !hasRequiredToggles) {
+    if ("jobId" in body) {
+      const jobId = body.jobId === null || body.jobId === "" ? null : String(body.jobId);
+      const assigned = await assignCandidateJob(id, jobId);
+      if (!assigned.ok) return assignErrorResponse(assigned.error);
+    }
+    const updated = await setCandidateRequiredFields(id, body.requiredFields);
+    if (!updated.ok) return NextResponse.json({ error: "job" }, { status: 400 });
+    return NextResponse.json({ candidate: updated.candidate });
   }
 
   // Combined jobId + autoMode (no status / ficha): apply both.

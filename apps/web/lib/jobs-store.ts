@@ -45,7 +45,7 @@ export type JobInput = {
   employmentType?: string;
   notes?: string;
   status?: JobStatus;
-  requiredFields?: ScreeningFieldId[];
+  requiredFields?: unknown;
 };
 
 type JobFields = Omit<Job, "id" | "updatedAt">;

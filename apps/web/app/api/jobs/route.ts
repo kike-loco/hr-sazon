@@ -22,6 +22,7 @@ export async function POST(request: Request) {
     employmentType?: string;
     notes?: string;
     status?: string;
+    requiredFields?: unknown;
   };
   const job = await createJob({
     title: typeof body.title === "string" ? body.title : "",
@@ -31,6 +32,7 @@ export async function POST(request: Request) {
     employmentType: typeof body.employmentType === "string" ? body.employmentType : "",
     notes: typeof body.notes === "string" ? body.notes : "",
     status: isJobStatus(body.status) ? body.status : "open",
+    requiredFields: Array.isArray(body.requiredFields) ? body.requiredFields : undefined,
   });
   if (!job) return NextResponse.json({ error: "fields" }, { status: 400 });
   return NextResponse.json({ job }, { status: 201 });

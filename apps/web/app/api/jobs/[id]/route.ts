@@ -20,6 +20,7 @@ export async function PATCH(request: Request, ctx: Ctx) {
     employmentType?: string;
     notes?: string;
     status?: string;
+    requiredFields?: unknown;
   };
 
   if ("status" in body && body.status !== undefined && !isJobStatus(body.status)) {
@@ -34,6 +35,7 @@ export async function PATCH(request: Request, ctx: Ctx) {
     employmentType: typeof body.employmentType === "string" ? body.employmentType : undefined,
     notes: typeof body.notes === "string" ? body.notes : undefined,
     status: isJobStatus(body.status) ? body.status : undefined,
+    requiredFields: Array.isArray(body.requiredFields) ? body.requiredFields : undefined,
   });
   if (!job) return NextResponse.json({ error: "missing" }, { status: 404 });
   return NextResponse.json({ job });

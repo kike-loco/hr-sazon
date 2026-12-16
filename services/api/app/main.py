@@ -66,6 +66,7 @@ class PatchBody(BaseModel):
     notes: str | None = None
     salaryExpectation: float | int | str | None = None
     salaryCurrency: str | None = None
+    requiredFields: list[str] | None = None
 
 
 @app.patch("/api/candidates/{candidate_id}")
@@ -79,12 +80,39 @@ def candidates_patch(
         raise HTTPException(status_code=404, detail={"error": "missing"})
 
     data = body.model_dump(exclude_unset=True)
-    if "jobId" in data and body.status is None and body.firstName is None and body.lastName is None and body.notes is None:
+    if "jobId" in data and body.status is None and body.firstName is None and body.lastName is None and body.notes is None and "requiredFields" not in data:
         job_id = data.get("jobId")
+        previous = str(candidate.get("jobId") or "")
         if job_id is None or job_id == "":
             candidate.pop("jobId", None)
+            candidate.pop("requiredFields", None)
         else:
+            job = store.get_job(str(job_id))
+            if not job and previous != str(job_id):
+                raise HTTPException(status_code=400, detail={"error": "job_unavailable"})
+            if job and job.get("status") not in {None, "open"} and previous != str(job_id):
+                raise HTTPException(status_code=400, detail={"error": "job_unavailable"})
             candidate["jobId"] = str(job_id)
+            if previous != str(job_id) or not isinstance(candidate.get("requiredFields"), list):
+                candidate["requiredFields"] = store.normalize_required_fields(
+                    job.get("requiredFields") if job else []
+                )
+                candidate["seenRequiredFields"] = []
+        candidate["updatedAt"] = store._now()
+        return {"candidate": store.save_candidate(candidate)}
+
+    if "requiredFields" in data and body.status is None and body.firstName is None and body.lastName is None and body.notes is None:
+        if "jobId" in data:
+            job_id = data.get("jobId")
+            if job_id is None or job_id == "":
+                candidate.pop("jobId", None)
+                candidate.pop("requiredFields", None)
+            else:
+                candidate["jobId"] = str(job_id)
+        if not str(candidate.get("jobId") or "").strip():
+            raise HTTPException(status_code=400, detail={"error": "job"})
+        candidate["requiredFields"] = store.normalize_required_fields(data.get("requiredFields"))
+        candidate["seenRequiredFields"] = []
         candidate["updatedAt"] = store._now()
         return {"candidate": store.save_candidate(candidate)}
 
@@ -178,6 +206,22 @@ async def jobs_create(request: Request, session: dict[str, Any] = Depends(requir
     return {"job": job}
 
 
+@app.patch("/api/jobs/{job_id}")
+async def jobs_patch(job_id: str, request: Request, session: dict[str, Any] = Depends(require_session)) -> dict[str, Any]:
+    payload = await request.json()
+    job = store.update_job(job_id, payload if isinstance(payload, dict) else {})
+    if not job:
+        raise HTTPException(status_code=404, detail={"error": "missing"})
+    return {"job": job}
+
+
+@app.delete("/api/jobs/{job_id}")
+def jobs_delete(job_id: str, session: dict[str, Any] = Depends(require_session)) -> dict[str, Any]:
+    if not store.delete_job(job_id):
+        raise HTTPException(status_code=404, detail={"error": "missing"})
+    return {"ok": True}
+
+
 @app.get("/api/prefills")
 def prefills_list(session: dict[str, Any] = Depends(require_session)) -> dict[str, Any]:
     return {"prefills": store.list_prefills()}
@@ -204,7 +248,12 @@ async def chat(body: ChatBody, session: dict[str, Any] = Depends(require_session
     async with httpx.AsyncClient(timeout=30.0) as client:
         response = await client.post(
             f"{AGENT_URL.rstrip('/')}/turn",
-            json={"candidate": candidate, "text": body.text, "origin": PUBLIC_ORIGIN},
+            json={
+                "candidate": candidate,
+                "text": body.text,
+                "origin": PUBLIC_ORIGIN,
+                "jobRequiredFields": store.candidate_required_fields(candidate),
+            },
         )
         if response.status_code >= 400:
             raise HTTPException(status_code=502, detail={"error": "agent"})
