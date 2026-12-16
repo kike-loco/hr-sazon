@@ -16,6 +16,8 @@ node scripts/seed-local.mjs
 
 Open [http://127.0.0.1:3010/login](http://127.0.0.1:3010/login).
 
+* Warning: Local WhatsApp is emulated only. Local Compose builds with `NEXT_PUBLIC_ALLOW_WA_SIMULATE=1`, so the board can unlock chat with **Simulate completed link**. That is not a real WhatsApp Web session. Real WhatsApp send and receive requires deploying the stack in containers and setting an environment that marks production (`NEXT_PUBLIC_ALLOW_WA_SIMULATE=0`, as `docker-compose.prod.yml` does).
+
 `scripts/docker-pull.sh` pulls the pinned registry images: `dgraph/dgraph:v24.1.0`, `node:22-bookworm-slim`, and `python:3.12-slim`. Dgraph is image-only; the repo does not store image tarballs. Compose builds `web`, `api`, `langgraph`, `wa`, `firebase`, and `dgraph-acl-init` from tracked Dockerfiles.
 
 `scripts/seed-local.mjs` writes demo jobs, bilingual prefills, and fictional candidates into the local file store. It does not create Firebase users, recruiter logins, or passwords. File-store demo ids are reassigned to the signed-in recruiter when the board loads.
@@ -106,7 +108,9 @@ Account shows avatar, name, email, organization, and role. The session email is 
 
 WhatsApp is the live channel. If the bridge is not linked, the board asks to connect and chat opens the QR. Create candidate adds someone without WhatsApp. Invite takes a country and phone so Nuria can write first.
 
-* Edge: an incomplete create does not save. An invite can stay pending when WhatsApp is not linked. A down bridge is not shown as ready. Local WhatsApp simulation is off in production. `?c=` opens that candidate’s chat.
+* Warning: Local WhatsApp stays emulated. Use **Simulate completed link** only on a local run. Real WhatsApp behavior needs a container deploy plus a production env (`NEXT_PUBLIC_ALLOW_WA_SIMULATE=0`).
+
+* Edge: an incomplete create does not save. An invite can stay pending when WhatsApp is not linked. A down bridge is not shown as ready. `?c=` opens that candidate’s chat.
 
 ### Candidate file, required fields, and CV
 
@@ -191,6 +195,8 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
 ```
 
 `PUBLIC_ORIGIN=https://hr-sazon.raggen.ai`. Pull env from Vercel, then merge into the host `.env` before compose.
+
+* Warning: Production WhatsApp is the live Baileys session, not the local simulate button. Keep `NEXT_PUBLIC_ALLOW_WA_SIMULATE=0` on that container deploy.
 
 ## Later
 
