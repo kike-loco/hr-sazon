@@ -13,29 +13,31 @@ x-dgraph-acl-env: &dgraph-acl-env
   DGRAPH_WA_PASSWORD: ${DGRAPH_WA_PASSWORD:-hr-wa-local}
 
 services:
-  # Local only: `docker compose --profile dev up`
-  auth:
-    profiles: ["dev"]
-    container_name: sazon-hr-auth
+  # Local only. Production compose puts this service on an unused profile.
+  firebase:
+    container_name: sazon-hr-firebase
     build:
-      context: ./services/auth-emulator
+      context: ./services/firebase-emulator
     ports:
       - "127.0.0.1:9099:9099"
+      - "127.0.0.1:9199:9199"
+    volumes:
+      - firebase_emulator:/data
     networks: [hr]
-    mem_limit: 256m
-    memswap_limit: 256m
+    mem_limit: 512m
+    memswap_limit: 512m
     healthcheck:
       test:
         [
           "CMD",
           "node",
           "-e",
-          "fetch('http://127.0.0.1:9099/').then((r)=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))",
+          "Promise.all([fetch('http://127.0.0.1:9099/'),fetch('http://127.0.0.1:9199/')]).then((rs)=>process.exit(rs.every((r)=>r.status<500||r.status===501)?0:1)).catch(()=>process.exit(1))",
         ]
       interval: 10s
       timeout: 5s
-      retries: 12
-      start_period: 20s
+      retries: 18
+      start_period: 40s
 
   # Coordinator required by Dgraph Alpha; not a product service.
   dgraph-zero:
@@ -119,7 +121,7 @@ services:
       DGRAPH_USER: hr-mastra
       DGRAPH_PASSWORD: ${DGRAPH_LANGGRAPH_PASSWORD:-${DGRAPH_MASTRA_PASSWORD:-hr-mastra-local}}
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-hr-challenge-hr}
-      FIREBASE_AUTH_EMULATOR_HOST: ${FIREBASE_AUTH_EMULATOR_HOST:-}
+      FIREBASE_AUTH_EMULATOR_HOST: firebase:9099
       FREELLMAPI_UNIFIED_KEY: ${FREELLMAPI_UNIFIED_KEY:-${OPENROUTER_API_KEY:-}}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-${FREELLMAPI_UNIFIED_KEY:-}}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://api.litiger.ai/freellm/v1/chat/completions}
@@ -127,6 +129,8 @@ services:
       FREELLMAPI_MODEL_SMART: ${FREELLMAPI_MODEL_SMART:-auto:max}
     # No host bind: 4111 is used by litiger-mastra on oracle-a1.
     depends_on:
+      firebase:
+        condition: service_healthy
       dgraph-acl-init:
         condition: service_completed_successfully
     networks: [hr]
@@ -197,6 +201,7 @@ services:
         NEXT_PUBLIC_FIREBASE_APP_ID: ${NEXT_PUBLIC_FIREBASE_APP_ID:-}
         # Browser talks to the published host port, not the Docker DNS name.
         NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: ${NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST:-127.0.0.1:9099}
+        NEXT_PUBLIC_FIREBASE_STORAGE_EMULATOR_HOST: ${NEXT_PUBLIC_FIREBASE_STORAGE_EMULATOR_HOST:-127.0.0.1:9199}
         NEXT_PUBLIC_ALLOW_WA_SIMULATE: ${NEXT_PUBLIC_ALLOW_WA_SIMULATE:-1}
     ports:
       - "127.0.0.1:3010:3010"
@@ -214,15 +219,20 @@ services:
       WHATSAPP_BRIDGE_TOKEN: ${WHATSAPP_BRIDGE_TOKEN:-local-wa-bridge}
       WHATSAPP_BRIDGE_URL: http://wa:8080
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-hr-challenge-hr}
-      # Set FIREBASE_AUTH_EMULATOR_HOST only with --profile dev (auth service).
-      FIREBASE_AUTH_EMULATOR_HOST: ${FIREBASE_AUTH_EMULATOR_HOST:-}
+      FIREBASE_AUTH_EMULATOR_HOST: firebase:9099
+      FIREBASE_STORAGE_EMULATOR_HOST: firebase:9199
+      FIREBASE_STORAGE_BUCKET: ${FIREBASE_STORAGE_BUCKET:-hr-challenge-hr.appspot.com}
+      FIREBASE_SERVICE_ACCOUNT_JSON: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
       NEXT_PUBLIC_FIREBASE_API_KEY: ${NEXT_PUBLIC_FIREBASE_API_KEY:-}
       NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:-}
       NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-hr-challenge-hr}
       NEXT_PUBLIC_FIREBASE_APP_ID: ${NEXT_PUBLIC_FIREBASE_APP_ID:-}
-      NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: ${NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST:-}
+      NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: ${NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST:-127.0.0.1:9099}
+      NEXT_PUBLIC_FIREBASE_STORAGE_EMULATOR_HOST: ${NEXT_PUBLIC_FIREBASE_STORAGE_EMULATOR_HOST:-127.0.0.1:9199}
       NEXT_PUBLIC_ALLOW_WA_SIMULATE: ${NEXT_PUBLIC_ALLOW_WA_SIMULATE:-1}
     depends_on:
+      firebase:
+        condition: service_healthy
       dgraph-acl-init:
         condition: service_completed_successfully
       langgraph:
@@ -252,13 +262,15 @@ services:
       NODE_OPTIONS: ${WA_NODE_OPTIONS:---max-old-space-size=192}
       LOG_LEVEL: ${WA_LOG_LEVEL:-warn}
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-hr-challenge-hr}
-      FIREBASE_AUTH_EMULATOR_HOST: ${FIREBASE_AUTH_EMULATOR_HOST:-}
+      FIREBASE_AUTH_EMULATOR_HOST: firebase:9099
       DGRAPH_URL: http://dgraph:8080
       DGRAPH_USER: hr-wa
       DGRAPH_PASSWORD: ${DGRAPH_WA_PASSWORD:-hr-wa-local}
     volumes:
       - wa_auth:/data/wa-auth
     depends_on:
+      firebase:
+        condition: service_healthy
       dgraph-acl-init:
         condition: service_completed_successfully
     networks: [hr]
@@ -293,3 +305,4 @@ volumes:
   dgraph_zero:
   dgraph_alpha:
   api_store:
+  firebase_emulator:

@@ -1,8 +1,11 @@
-# Production overrides for oracle-a1 (no Auth emulator).
+# Production overrides for oracle-a1 (no local Firebase emulator).
 # Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
 # HR mem/cpu shares tuned from scripts/stress (budget 3600m / 1.6 CPU on 2 OCPU host).
 
 services:
+  firebase:
+    profiles: ["local-firebase"]
+
   dgraph-zero:
     restart: unless-stopped
     mem_limit: 203m
@@ -30,11 +33,16 @@ services:
     build:
       args:
         NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: ""
+        NEXT_PUBLIC_FIREBASE_STORAGE_EMULATOR_HOST: ""
         NEXT_PUBLIC_ALLOW_WA_SIMULATE: "0"
     environment:
       PUBLIC_ORIGIN: https://hr-sazon.raggen.ai
       FIREBASE_AUTH_EMULATOR_HOST: ""
+      FIREBASE_STORAGE_EMULATOR_HOST: ""
+      FIREBASE_STORAGE_BUCKET: ${FIREBASE_STORAGE_BUCKET:-hr-challenge-hr.appspot.com}
+      FIREBASE_SERVICE_ACCOUNT_JSON: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
       NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: ""
+      NEXT_PUBLIC_FIREBASE_STORAGE_EMULATOR_HOST: ""
       NEXT_PUBLIC_ALLOW_WA_SIMULATE: "0"
       AGENT_URL: http://langgraph:4111
       MASTRA_URL: http://langgraph:4111
@@ -47,7 +55,7 @@ services:
       WHISPER_API_KEY: ${WHISPER_API_KEY:-${FREELLMAPI_UNIFIED_KEY:-${OPENROUTER_API_KEY:-}}}
       WHISPER_LANGUAGE: ${WHISPER_LANGUAGE:-es}
       WHISPER_FORCE_HTTP: "1"
-    depends_on:
+    depends_on: !override
       dgraph-acl-init:
         condition: service_completed_successfully
       langgraph:
@@ -59,6 +67,9 @@ services:
 
   langgraph:
     # Host :4111 is litiger-mastra; publish HR Agent Server elsewhere for Caddy /lg.
+    depends_on: !override
+      dgraph-acl-init:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:4113:4111"
     restart: unless-stopped
@@ -79,6 +90,9 @@ services:
 
   wa:
     # Docker-network only in prod (no host publish of Baileys bridge).
+    depends_on: !override
+      dgraph-acl-init:
+        condition: service_completed_successfully
     ports: !reset []
     restart: unless-stopped
     mem_limit: 261m

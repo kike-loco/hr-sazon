@@ -225,7 +225,7 @@ export type Candidate = {
   status: Status;
   /** Linked job posting; required from interested onward for recruiter moves. */
   jobId?: string;
-  /** Public URL to the recruiter-uploaded CV (PDF/doc). */
+  /** Firebase Storage object path for the recruiter-uploaded CV (`cvs/{id}/…`). */
   cvUrl?: string;
   profile: Profile;
   messages: StoredMessage[];

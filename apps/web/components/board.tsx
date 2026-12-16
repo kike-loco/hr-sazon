@@ -526,7 +526,7 @@ function FichaBody({
         {cvUrl ? (
           <div className="ficha-cv-actions">
             <Button type="button" variant="outline" asChild>
-              <a href={cvUrl} download data-action="download-cv">
+              <a href={`/api/candidates/${detail.id}/cv`} download data-action="download-cv">
                 <DownloadIcon aria-hidden="true" />
                 {cvDownload}
               </a>

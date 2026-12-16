@@ -16,30 +16,34 @@ node scripts/seed-local.mjs
 
 Open [http://127.0.0.1:3010/login](http://127.0.0.1:3010/login).
 
-`scripts/docker-pull.sh` pulls the pinned registry images: `dgraph/dgraph:v24.1.0`, `node:22-bookworm-slim`, and `python:3.12-slim`. Dgraph is image-only; the repo does not store image tarballs. Compose builds `web`, `api`, `langgraph`, `wa`, `auth`, and `dgraph-acl-init` from tracked Dockerfiles.
+`scripts/docker-pull.sh` pulls the pinned registry images: `dgraph/dgraph:v24.1.0`, `node:22-bookworm-slim`, and `python:3.12-slim`. Dgraph is image-only; the repo does not store image tarballs. Compose builds `web`, `api`, `langgraph`, `wa`, `firebase`, and `dgraph-acl-init` from tracked Dockerfiles.
 
 `scripts/seed-local.mjs` writes demo jobs, bilingual prefills, and fictional candidates into the local file store. It does not create Firebase users, recruiter logins, or passwords. File-store demo ids are reassigned to the signed-in recruiter when the board loads.
 
-### Local Google login
+### Local Firebase (Auth + Storage)
 
-Production talks to the real Firebase project. Locally, the Google button can use the Auth emulator on port 9099:
+Local always uses the Firebase emulator container. `docker compose up --build` starts Auth on `127.0.0.1:9099` and Storage on `127.0.0.1:9199`. Production compose does not start that container and talks to the real Firebase project.
+
+Host Next also talks to that same container:
 
 ```bash
-docker compose --profile dev up auth
+docker compose up firebase
 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 \
 NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+NEXT_PUBLIC_FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 \
 npm run dev
 ```
 
-The emulator shows a fake account picker. Copy keys from `.env.example` into `.env` / `.env.local`. Do not commit real secrets. Vercel project `kike-loco/hr-sazon` is the env catalog (`docs/vercel-env.md`).
+The Auth emulator shows a fake account picker. CVs are stored in Firebase Storage, not on the web container disk. Download goes through `GET /api/candidates/:id/cv` with the recruiter session. Copy keys from `.env.example` into `.env` / `.env.local`. Do not commit real secrets. Vercel project `kike-loco/hr-sazon` is the env catalog (`docs/vercel-env.md`). Production Storage needs `FIREBASE_STORAGE_BUCKET` and `FIREBASE_SERVICE_ACCOUNT_JSON` (or ADC).
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `scripts/docker-pull.sh` | Pull Dgraph `v24.1.0` and the Node/Python base images |
-| `docker compose up --build` | Build and start the HR stack (`Sazon-HR`) |
-| `docker compose --profile dev up` | Same stack plus the local Auth emulator |
+| `docker compose up --build` | Build and start the HR stack, including local Firebase Auth + Storage |
+| `docker compose up firebase` | Start only the local Firebase emulator container |
 | `node scripts/seed-local.mjs` | Seed jobs, prefills, and demo candidates locally |
 | `npm install` | Install workspace packages |
 | `npm run dev` | Next.js on the host (`apps/web`) |
@@ -49,7 +53,7 @@ The emulator shows a fake account picker. Copy keys from `.env.example` into `.e
 
 | Service | Container | Host port | Role |
 | --- | --- | --- | --- |
-| `auth` | `sazon-hr-auth` | 9099 | Firebase Auth emulator (`--profile dev`) |
+| `firebase` | `sazon-hr-firebase` | 9099 / 9199 | Local Firebase Auth + Storage emulator |
 | `dgraph-zero` | `sazon-hr-dgraph-zero` | none | Dgraph coordinator |
 | `dgraph` | `sazon-hr-dgraph` | none | Alpha with ACL, image `dgraph/dgraph:v24.1.0` |
 | `dgraph-acl-init` | `sazon-hr-dgraph-acl-init` | none | Schema and ACL groups |
@@ -106,7 +110,7 @@ WhatsApp is the live channel. If the bridge is not linked, the board asks to con
 
 ### Candidate file, required fields, and CV
 
-The recruiter file is the source of truth: name, notes, pronouns, gender, salary expectation, currency, required-field switches, and CV upload or replace.
+The recruiter file is the source of truth: name, notes, pronouns, gender, salary expectation, currency, required-field switches, and CV upload or replace. CV bytes go to Firebase Storage. The ficha downloads them through the authenticated `/api/candidates/:id/cv` route.
 
 * Edge: Auto Mode on save asks Nuria to request every missing required field. Forward stage moves stay blocked until those fields are filled. A file that does not look like a CV is rejected. Delete contact asks for confirmation.
 
@@ -171,7 +175,7 @@ Knockout copy and the profile link come from templates. A typo or a deleted mess
 - `services/api` — FastAPI (`Dockerfile` + `app/`)
 - `services/agent` — LangGraph turn service
 - `services/wa-bridge` — Baileys bridge
-- `services/auth-emulator` — local Auth on 9099
+- `services/firebase-emulator` — local Auth on 9099 and Storage on 9199
 - `services/dgraph-acl-init` — schema and ACL users
 - `packages/screening` — rules, guards, cadence, corpus
 - `scripts/docker-pull.sh` — pinned image pulls

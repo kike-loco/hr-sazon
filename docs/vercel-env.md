@@ -28,11 +28,11 @@ Compose still reads a root `.env` when you `docker compose up`. After pulling fr
 
 | Target | Intent |
 | --- | --- |
-| **Development** | Localhost URLs, Firebase Auth emulator hosts, `NEXT_PUBLIC_ALLOW_WA_SIMULATE=1`. Leave `PYTHON_API_URL` **empty** so `next dev` uses the TS routes in `apps/web` (avoids ficha proxy to a down `:8020`). |
+| **Development** | Localhost URLs, Firebase Auth + Storage emulator hosts, `NEXT_PUBLIC_ALLOW_WA_SIMULATE=1`. Leave `PYTHON_API_URL` **empty** so `next dev` uses the TS routes in `apps/web` (avoids ficha proxy to a down `:8020`). |
 | **Preview** | Same Docker-network URLs as Production; WA simulate **off** |
 | **Production** | `PUBLIC_ORIGIN=https://hr-sazon.raggen.ai`, Docker DNS URLs (`PYTHON_API_URL=http://api:8020`), `NEXT_PUBLIC_ALLOW_WA_SIMULATE=0` |
 
-Auth emulator vars are set only on **Development**. Production/Preview leave them unset.
+Auth and Storage emulator vars are set only on **Development**. Production/Preview leave them unset and use real Firebase Storage.
 
 ## Keys managed in Vercel
 
@@ -47,17 +47,21 @@ Auth emulator vars are set only on **Development**. Production/Preview leave the
 - `WA_MAX_SESSIONS` (Baileys bridge concurrent sessions; default `20`)
 - `FIREBASE_PROJECT_ID`
 - `FIREBASE_AUTH_EMULATOR_HOST` (Development only)
+- `FIREBASE_STORAGE_EMULATOR_HOST` (Development only)
+- `FIREBASE_STORAGE_BUCKET`
 - `NEXT_PUBLIC_FIREBASE_API_KEY`
 - `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`
 - `NEXT_PUBLIC_FIREBASE_PROJECT_ID`
 - `NEXT_PUBLIC_FIREBASE_APP_ID`
 - `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` (Development only)
+- `NEXT_PUBLIC_FIREBASE_STORAGE_EMULATOR_HOST` (Development only)
 - `NEXT_PUBLIC_LOGROCKET_APP_ID`
 - `NEXT_PUBLIC_ALLOW_WA_SIMULATE` (**must be `0` on Production**)
 
 ### Secrets
 
 - `SESSION_SECRET`
+- `FIREBASE_SERVICE_ACCOUNT_JSON` (Production Storage; never commit)
 - `WHATSAPP_BRIDGE_TOKEN`
 - `DGRAPH_PASSWORD`
 - `DGRAPH_GROOT_PASSWORD`

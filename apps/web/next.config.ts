@@ -8,9 +8,15 @@ const pythonApi = (process.env.PYTHON_API_URL || "").trim().replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
   transpilePackages: ["@sazon/screening"],
+  serverExternalPackages: ["firebase-admin"],
   async rewrites() {
     if (!pythonApi) return [];
     return [
+      // CV bytes live in Firebase Storage; Next owns upload/download even when FastAPI is on.
+      { source: "/api/candidates/:id/cv", destination: "/api/candidates/:id/cv" },
+      { source: "/api/candidates/:id/auto-sim", destination: "/api/candidates/:id/auto-sim" },
+      { source: "/api/candidates/:id/in-app-message", destination: "/api/candidates/:id/in-app-message" },
+      { source: "/api/candidates/:id/whatsapp", destination: "/api/candidates/:id/whatsapp" },
       { source: "/api/candidates", destination: `${pythonApi}/api/candidates` },
       { source: "/api/candidates/:path*", destination: `${pythonApi}/api/candidates/:path*` },
       { source: "/api/invite", destination: `${pythonApi}/api/invite` },

@@ -1,7 +1,11 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { readSession } from "@/lib/auth";
-import { CV_MAX_BYTES, saveCandidateCvFile } from "@/lib/cv-storage";
+import {
+  CV_MAX_BYTES,
+  readCandidateCvFile,
+  saveCandidateCvFile,
+} from "@/lib/cv-storage";
 import { validateCvBuffer } from "@/lib/cv-validate";
 import { getCandidate, updateCandidateCv } from "@/lib/store";
 
@@ -13,6 +17,27 @@ async function owned(id: string) {
     return { error: NextResponse.json({ error: "missing" }, { status: 404 }) };
   }
   return { candidate };
+}
+
+export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
+  const { id } = await context.params;
+  const found = await owned(id);
+  if (found.error) return found.error;
+
+  const stored = await readCandidateCvFile(found.candidate.cvUrl);
+  if (!stored.ok) {
+    const status = stored.error === "storage" ? 503 : 404;
+    return NextResponse.json({ error: stored.error }, { status });
+  }
+
+  return new NextResponse(new Uint8Array(stored.bytes), {
+    status: 200,
+    headers: {
+      "content-type": stored.contentType,
+      "content-disposition": `attachment; filename="${stored.fileName.replace(/"/g, "")}"`,
+      "cache-control": "private, no-store",
+    },
+  });
 }
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -49,9 +74,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     );
   }
 
-  const saved = saveCandidateCvFile(id, file.name || "cv.pdf", file.type || "", bytes);
+  const saved = await saveCandidateCvFile(id, file.name || "cv.pdf", file.type || "", bytes);
   if (!saved.ok) {
-    return NextResponse.json({ error: saved.error }, { status: 400 });
+    const status = saved.error === "storage" ? 503 : 400;
+    return NextResponse.json({ error: saved.error }, { status });
   }
 
   const updated = await updateCandidateCv(id, saved.cvUrl);
