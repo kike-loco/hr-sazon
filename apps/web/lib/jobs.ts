@@ -7,6 +7,39 @@ import {
 export const JOB_STATUSES = ["open", "filled", "closed", "on_hold"] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
+/** Canonical job work types stored on every posting. Empty means unspecified. */
+export const EMPLOYMENT_TYPES = [
+  "full-time",
+  "part-time",
+  "contract",
+  "temporary",
+  "internship",
+] as const;
+export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
+
+const EMPLOYMENT_TYPE_ALIASES: Record<string, EmploymentType> = {
+  "full-time": "full-time",
+  full_time: "full-time",
+  fulltime: "full-time",
+  "tiempo completo": "full-time",
+  "tiempo-completo": "full-time",
+  "part-time": "part-time",
+  part_time: "part-time",
+  parttime: "part-time",
+  "tiempo parcial": "part-time",
+  "medio tiempo": "part-time",
+  contract: "contract",
+  contrato: "contract",
+  contractor: "contract",
+  temporary: "temporary",
+  temporal: "temporary",
+  temp: "temporary",
+  internship: "internship",
+  intern: "internship",
+  practicas: "internship",
+  prácticas: "internship",
+};
+
 export type { ScreeningFieldId };
 
 export type Job = {
@@ -16,8 +49,8 @@ export type Job = {
   jdUrl: string;
   contact: string;
   location: string;
-  /** e.g. full-time, part-time, contract */
-  employmentType: string;
+  /** Canonical employment type, or empty when unspecified. */
+  employmentType: EmploymentType | "";
   notes: string;
   /** Lifecycle: open = assignable; filled = hired; closed / on_hold = manual. */
   status: JobStatus;
@@ -32,6 +65,26 @@ export function isJobStatus(value: unknown): value is JobStatus {
 
 export function normalizeJobStatus(value: unknown): JobStatus {
   return isJobStatus(value) ? value : "open";
+}
+
+export function isEmploymentType(value: unknown): value is EmploymentType {
+  return typeof value === "string" && (EMPLOYMENT_TYPES as readonly string[]).includes(value);
+}
+
+/** Map stored or submitted work-type text onto the enum. Unknown values become empty. */
+export function normalizeEmploymentType(value: unknown): EmploymentType | "" {
+  if (typeof value !== "string") return "";
+  const key = value.trim().toLowerCase();
+  if (!key) return "";
+  return EMPLOYMENT_TYPE_ALIASES[key] ?? "";
+}
+
+/** True when the value is empty or maps onto a canonical employment type. */
+export function isEmploymentTypeInput(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  return trimmed === "" || Boolean(normalizeEmploymentType(trimmed));
 }
 
 /** Jobs that can still be assigned to candidates. */
@@ -54,7 +107,7 @@ export function isJob(value: unknown): value is Job {
     || typeof row.jdUrl !== "string"
     || typeof row.contact !== "string"
     || typeof row.location !== "string"
-    || typeof row.employmentType !== "string"
+    || (row.employmentType !== undefined && typeof row.employmentType !== "string")
     || typeof row.notes !== "string"
     || typeof row.updatedAt !== "string"
   ) {
@@ -71,6 +124,7 @@ export function hydrateJob(value: unknown): Job | null {
   const raw = value as Job & { requiredFields?: unknown };
   return {
     ...value,
+    employmentType: normalizeEmploymentType(raw.employmentType),
     status: normalizeJobStatus(raw.status),
     requiredFields: normalizeRequiredFields(raw.requiredFields ?? [...LOCKED_REQUIRED_FIELDS]),
   };

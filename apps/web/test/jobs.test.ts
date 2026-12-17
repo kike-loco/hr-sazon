@@ -3,7 +3,9 @@ import { test } from "node:test";
 import {
   hydrateJob,
   hydrateJobs,
+  isEmploymentTypeInput,
   isJobAssignable,
+  normalizeEmploymentType,
   normalizeJobStatus,
 } from "../lib/jobs.ts";
 import { effectiveRequiredFields } from "../lib/job-requirements.ts";
@@ -65,6 +67,33 @@ test("hydrateJobs keeps open rows assignable for ficha picker", () => {
   );
   assert.equal(hydrateJob({ not: "a job" }), null);
   assert.deepEqual(hydrateJobs(null), []);
+});
+
+test("normalizeEmploymentType maps aliases onto the stored enum", () => {
+  assert.equal(normalizeEmploymentType("full-time"), "full-time");
+  assert.equal(normalizeEmploymentType("Tiempo completo"), "full-time");
+  assert.equal(normalizeEmploymentType("part_time"), "part-time");
+  assert.equal(normalizeEmploymentType("Contrato"), "contract");
+  assert.equal(normalizeEmploymentType("prácticas"), "internship");
+  assert.equal(normalizeEmploymentType(""), "");
+  assert.equal(normalizeEmploymentType("freelance"), "");
+  assert.equal(isEmploymentTypeInput("temporary"), true);
+  assert.equal(isEmploymentTypeInput(""), true);
+  assert.equal(isEmploymentTypeInput("freelance"), false);
+});
+
+test("hydrateJob stores a canonical employment type", () => {
+  const job = hydrateJob({
+    id: "legacy",
+    title: "Legacy role",
+    jdUrl: "https://example.com/jd",
+    contact: "hr@example.com",
+    location: "CDMX",
+    employmentType: "Tiempo completo",
+    notes: "",
+    updatedAt: "2026-12-09T13:52:42.039Z",
+  });
+  assert.equal(job?.employmentType, "full-time");
 });
 
 test("effectiveRequiredFields prefers a candidate override over the job list", () => {

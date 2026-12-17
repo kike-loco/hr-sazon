@@ -9,9 +9,12 @@ import {
   SCREENING_FIELD_IDS,
 } from "@sazon/screening";
 import {
+  EMPLOYMENT_TYPES,
   hydrateJobs,
   JOB_STATUSES,
   LOCKED_REQUIRED_FIELDS as LOCKED_JOB_FIELDS,
+  normalizeEmploymentType,
+  type EmploymentType,
   type Job,
   type JobStatus,
   type ScreeningFieldId,
@@ -42,7 +45,7 @@ const emptyForm = {
   jdUrl: "",
   contact: "",
   location: "",
-  employmentType: "",
+  employmentType: "" as EmploymentType | "",
   notes: "",
   status: "open" as JobStatus,
   requiredFields: [...LOCKED_JOB_FIELDS] as ScreeningFieldId[],
@@ -103,7 +106,7 @@ export function JobsManager() {
       jdUrl: row.jdUrl,
       contact: row.contact,
       location: row.location,
-      employmentType: row.employmentType,
+      employmentType: normalizeEmploymentType(row.employmentType),
       notes: row.notes,
       status: row.status,
       requiredFields: row.requiredFields,
@@ -180,6 +183,11 @@ export function JobsManager() {
 
   function setField<K extends keyof typeof emptyForm>(key: K, value: (typeof emptyForm)[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function employmentLabel(value: string) {
+    const normalized = normalizeEmploymentType(value);
+    return normalized ? t(`employmentTypes.${normalized}`) : "";
   }
 
   function statusLabel(status: JobStatus) {
@@ -264,14 +272,19 @@ export function JobsManager() {
                 </label>
                 <label className="settings-field">
                   <span>{t("employmentType")}</span>
-                  <input
+                  <select
                     value={form.employmentType}
-                    onChange={(event) => setField("employmentType", event.target.value)}
+                    onChange={(event) => setField("employmentType", event.target.value as EmploymentType | "")}
                     disabled={busy}
-                    placeholder={t("employmentTypePlaceholder")}
                     data-field="job-type"
-                    autoComplete="off"
-                  />
+                  >
+                    <option value="">{t("employmentTypeNone")}</option>
+                    {EMPLOYMENT_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {t(`employmentTypes.${type}`)}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label className="settings-field">
                   <span>{t("statusLabel")}</span>
@@ -363,7 +376,7 @@ export function JobsManager() {
                     <div>
                       <strong>{row.title}</strong>
                       <p className="jobs-card-meta">
-                        {[row.location, row.employmentType].filter((item) => item.trim()).join(" · ") || t("noMeta")}
+                        {[row.location, employmentLabel(row.employmentType)].filter((item) => item.trim()).join(" · ") || t("noMeta")}
                       </p>
                     </div>
                     <span className="jobs-status" data-job-status-label={row.status}>

@@ -134,8 +134,15 @@
     "jdUrlPlaceholder": "https://…",
     "contact": "Contacto",
     "location": "Ubicación",
-    "employmentType": "Tipo",
-    "employmentTypePlaceholder": "Tiempo completo, parcial…",
+    "employmentType": "Tipo de trabajo",
+    "employmentTypeNone": "Sin indicar",
+    "employmentTypes": {
+      "full-time": "Tiempo completo",
+      "part-time": "Medio tiempo",
+      "contract": "Contrato",
+      "temporary": "Temporal",
+      "internship": "Prácticas"
+    },
     "statusLabel": "Estado",
     "status": {
       "open": "Abierto",

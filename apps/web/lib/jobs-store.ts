@@ -3,10 +3,13 @@ import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
   hydrateJob,
+  isEmploymentTypeInput,
   isJobStatus,
   LOCKED_REQUIRED_FIELDS,
+  normalizeEmploymentType,
   normalizeRequiredFields,
   sortJobs,
+  type EmploymentType,
   type Job,
   type JobStatus,
   type ScreeningFieldId,
@@ -26,7 +29,23 @@ function readDisk(): Job[] {
   try {
     const body = JSON.parse(readFileSync(file, "utf8")) as JobsBoard;
     if (!Array.isArray(body.jobs)) return [];
-    return body.jobs.map(hydrateJob).filter((row): row is Job => row !== null);
+    const jobs = body.jobs.map(hydrateJob).filter((row): row is Job => row !== null);
+    const dirty = body.jobs.some((row) => {
+      if (!row || typeof row !== "object") return false;
+      const raw = row as { id?: unknown; employmentType?: unknown };
+      const job = jobs.find((item) => item.id === raw.id);
+      return Boolean(job) && raw.employmentType !== job?.employmentType;
+    });
+    if (dirty) {
+      const stored = body.jobs.map((row) => {
+        const hydrated = hydrateJob(row);
+        if (!hydrated || !row || typeof row !== "object") return row;
+        return { ...(row as Record<string, unknown>), employmentType: hydrated.employmentType };
+      });
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify({ jobs: stored }, null, 2));
+    }
+    return jobs;
   } catch {
     return [];
   }
@@ -42,7 +61,7 @@ export type JobInput = {
   jdUrl: string;
   contact: string;
   location?: string;
-  employmentType?: string;
+  employmentType?: EmploymentType | "" | string;
   notes?: string;
   status?: JobStatus;
   requiredFields?: unknown;
@@ -60,12 +79,13 @@ function normalize(
   const contact = input.contact.trim();
   if (!title || !jdUrl || !contact) return null;
   const status = isJobStatus(input.status) ? input.status : statusFallback;
+  if (!isEmploymentTypeInput(input.employmentType ?? "")) return null;
   return {
     title,
     jdUrl,
     contact,
     location: (input.location ?? "").trim(),
-    employmentType: (input.employmentType ?? "").trim(),
+    employmentType: normalizeEmploymentType(input.employmentType ?? ""),
     notes: (input.notes ?? "").trim(),
     status,
     requiredFields: normalizeRequiredFields(input.requiredFields ?? requiredFallback),

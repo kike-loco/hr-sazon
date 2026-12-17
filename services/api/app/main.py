@@ -200,7 +200,10 @@ def jobs_list(session: dict[str, Any] = Depends(require_session)) -> dict[str, A
 @app.post("/api/jobs")
 async def jobs_create(request: Request, session: dict[str, Any] = Depends(require_session)) -> dict[str, Any]:
     payload = await request.json()
-    job = store.create_job(payload if isinstance(payload, dict) else {})
+    body = payload if isinstance(payload, dict) else {}
+    if "employmentType" in body and not store.is_employment_type_input(body.get("employmentType")):
+        raise HTTPException(status_code=400, detail={"error": "employmentType"})
+    job = store.create_job(body)
     if not job:
         raise HTTPException(status_code=400, detail={"error": "fields"})
     return {"job": job}
@@ -209,7 +212,10 @@ async def jobs_create(request: Request, session: dict[str, Any] = Depends(requir
 @app.patch("/api/jobs/{job_id}")
 async def jobs_patch(job_id: str, request: Request, session: dict[str, Any] = Depends(require_session)) -> dict[str, Any]:
     payload = await request.json()
-    job = store.update_job(job_id, payload if isinstance(payload, dict) else {})
+    body = payload if isinstance(payload, dict) else {}
+    if "employmentType" in body and not store.is_employment_type_input(body.get("employmentType")):
+        raise HTTPException(status_code=400, detail={"error": "employmentType"})
+    job = store.update_job(job_id, body)
     if not job:
         raise HTTPException(status_code=404, detail={"error": "missing"})
     return {"job": job}

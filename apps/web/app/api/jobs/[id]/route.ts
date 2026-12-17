@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { readSession } from "@/lib/auth";
-import { isJobStatus } from "@/lib/jobs";
+import { isEmploymentTypeInput, isJobStatus } from "@/lib/jobs";
 import { deleteJob, updateJob } from "@/lib/jobs-store";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -25,6 +25,9 @@ export async function PATCH(request: Request, ctx: Ctx) {
 
   if ("status" in body && body.status !== undefined && !isJobStatus(body.status)) {
     return NextResponse.json({ error: "status" }, { status: 400 });
+  }
+  if ("employmentType" in body && !isEmploymentTypeInput(body.employmentType)) {
+    return NextResponse.json({ error: "employmentType" }, { status: 400 });
   }
 
   const job = await updateJob(id, {

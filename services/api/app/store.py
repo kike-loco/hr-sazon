@@ -29,6 +29,30 @@ SCREENING_FIELDS = [
 ]
 LOCKED_REQUIRED_FIELDS = ["firstName", "lastName"]
 
+EMPLOYMENT_TYPES = ("full-time", "part-time", "contract", "temporary", "internship")
+EMPLOYMENT_TYPE_ALIASES = {
+    "full-time": "full-time",
+    "full_time": "full-time",
+    "fulltime": "full-time",
+    "tiempo completo": "full-time",
+    "tiempo-completo": "full-time",
+    "part-time": "part-time",
+    "part_time": "part-time",
+    "parttime": "part-time",
+    "tiempo parcial": "part-time",
+    "medio tiempo": "part-time",
+    "contract": "contract",
+    "contrato": "contract",
+    "contractor": "contract",
+    "temporary": "temporary",
+    "temporal": "temporary",
+    "temp": "temporary",
+    "internship": "internship",
+    "intern": "internship",
+    "practicas": "internship",
+    "prácticas": "internship",
+}
+
 STATUSES_NEED_JOB = {
     "interested",
     "screening",
@@ -302,12 +326,41 @@ def normalize_required_fields(raw: Any) -> list[str]:
     return [field for field in SCREENING_FIELDS if field in chosen]
 
 
+def normalize_employment_type(raw: Any) -> str:
+    if not isinstance(raw, str):
+        return ""
+    key = raw.strip().lower()
+    if not key:
+        return ""
+    return EMPLOYMENT_TYPE_ALIASES.get(key, "")
+
+
+def is_employment_type_input(raw: Any) -> bool:
+    if raw is None:
+        return True
+    if not isinstance(raw, str):
+        return False
+    trimmed = raw.strip()
+    return trimmed == "" or bool(normalize_employment_type(trimmed))
+
+
 def list_jobs() -> list[dict[str, Any]]:
     rows = _read_json(JOBS_PATH, "jobs")
+    dirty = False
     for row in rows:
+        if not isinstance(row, dict):
+            continue
+        next_type = normalize_employment_type(row.get("employmentType"))
+        if next_type and next_type not in EMPLOYMENT_TYPES:
+            next_type = ""
+        if row.get("employmentType") != next_type:
+            dirty = True
         row["requiredFields"] = normalize_required_fields(row.get("requiredFields"))
+        row["employmentType"] = next_type
         if row.get("status") not in {"open", "filled", "closed", "on_hold"}:
             row["status"] = "open"
+    if dirty:
+        _write_json(JOBS_PATH, "jobs", rows)
     return rows
 
 
@@ -332,14 +385,15 @@ def job_fields(payload: dict[str, Any], current: dict[str, Any] | None = None) -
     if status not in {"open", "filled", "closed", "on_hold"}:
         status = "open"
     required = payload.get("requiredFields") if "requiredFields" in payload else base.get("requiredFields")
+    employment_raw = payload.get("employmentType") if "employmentType" in payload else base.get("employmentType") or ""
+    if not is_employment_type_input(employment_raw):
+        return None
     return {
         "title": title,
         "jdUrl": jd_url,
         "contact": contact,
         "location": str(payload.get("location") if "location" in payload else base.get("location") or "").strip(),
-        "employmentType": str(
-            payload.get("employmentType") if "employmentType" in payload else base.get("employmentType") or ""
-        ).strip(),
+        "employmentType": normalize_employment_type(employment_raw),
         "notes": str(payload.get("notes") if "notes" in payload else base.get("notes") or "").strip(),
         "status": status,
         "requiredFields": normalize_required_fields(required),
