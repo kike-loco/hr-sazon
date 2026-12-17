@@ -1,8 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { isLocalGraphHost } from "@/lib/graph-access";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   BriefcaseIcon,
   CalendarDaysIcon,
@@ -45,7 +48,13 @@ export function AppSidebar({
   const pathname = usePathname();
   const { setOpenMobile, isMobile } = useSidebar();
   const t = useTranslations("nav");
+  const tGraph = useTranslations("graph");
   const tCommon = useTranslations("common");
+  const [graphDisabled, setGraphDisabled] = useState(true);
+
+  useEffect(() => {
+    setGraphDisabled(isLocalGraphHost(window.location.hostname));
+  }, []);
 
   function closeMobile() {
     if (isMobile) setOpenMobile(false);
@@ -76,41 +85,66 @@ export function AppSidebar({
               const active = pathname === item.href;
               const Icon = item.icon;
               const title = t(item.titleKey);
+              const disabled = item.titleKey === "graph" && graphDisabled;
+              const itemClass = `flex items-center gap-3 rounded-xl p-2 transition-all duration-300 ${
+                active
+                  ? "border border-primary/10 bg-primary/5 shadow-lg shadow-primary/5"
+                  : "hover:border hover:border-border/50 hover:bg-muted/50"
+              }`;
+              const body = (
+                <>
+                  <div className="flex items-center justify-center">
+                    <Icon
+                      className={`h-4 w-4 ${
+                        active
+                          ? "text-primary"
+                          : "text-muted-foreground transition-all duration-300 hover:text-primary"
+                      }`}
+                    />
+                  </div>
+                  <span
+                    className={`font-normal transition-all duration-300 ${
+                      active ? "font-medium text-primary" : "text-foreground/80"
+                    }`}
+                  >
+                    {title}
+                  </span>
+                  {active && !disabled ? (
+                    <div className="ml-auto h-2 w-2 animate-pulse rounded-full bg-primary" />
+                  ) : null}
+                </>
+              );
               return (
                 <SidebarMenuItem key={item.href}>
-                  <SidebarMenuButton asChild isActive={active}>
-                    <Link
-                      className={`flex items-center gap-3 rounded-xl p-2 transition-all duration-300 ${
-                        active
-                          ? "border border-primary/10 bg-primary/5 shadow-lg shadow-primary/5"
-                          : "hover:border hover:border-border/50 hover:bg-muted/50"
-                      }`}
-                      href={item.href}
-                      data-nav={item.titleKey}
-                      aria-current={active ? "page" : undefined}
-                      onClick={closeMobile}
-                    >
-                      <div className="flex items-center justify-center">
-                        <Icon
-                          className={`h-4 w-4 ${
-                            active
-                              ? "text-primary"
-                              : "text-muted-foreground transition-all duration-300 hover:text-primary"
-                          }`}
-                        />
-                      </div>
-                      <span
-                        className={`font-normal transition-all duration-300 ${
-                          active ? "font-medium text-primary" : "text-foreground/80"
-                        }`}
+                  {disabled ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span
+                          className={`${itemClass} cursor-not-allowed opacity-50`}
+                          data-nav={item.titleKey}
+                          data-nav-disabled="true"
+                          aria-disabled="true"
+                          tabIndex={0}
+                          title={tGraph("onlyAvailableInProd")}
+                        >
+                          {body}
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent side="right">{tGraph("onlyAvailableInProd")}</TooltipContent>
+                    </Tooltip>
+                  ) : (
+                    <SidebarMenuButton asChild isActive={active}>
+                      <Link
+                        className={itemClass}
+                        href={item.href}
+                        data-nav={item.titleKey}
+                        aria-current={active ? "page" : undefined}
+                        onClick={closeMobile}
                       >
-                        {title}
-                      </span>
-                      {active ? (
-                        <div className="ml-auto h-2 w-2 animate-pulse rounded-full bg-primary" />
-                      ) : null}
-                    </Link>
-                  </SidebarMenuButton>
+                        {body}
+                      </Link>
+                    </SidebarMenuButton>
+                  )}
                 </SidebarMenuItem>
               );
             })}

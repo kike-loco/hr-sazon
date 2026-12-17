@@ -341,7 +341,8 @@
   },
   "graph": {
     "title": "Graph",
-    "waitingSetup": "Vincula WhatsApp desde Candidatos antes de abrir Graph Studio."
+    "waitingSetup": "Vincula WhatsApp desde Candidatos antes de abrir Graph Studio.",
+    "onlyAvailableInProd": "only available in prod"
   },
   "notFound": {
     "title": "No encontrado",

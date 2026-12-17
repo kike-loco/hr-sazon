@@ -24,10 +24,19 @@ async function login(page: Page) {
   await expect(page.locator('[data-page-title="candidates"]')).toBeVisible();
 }
 
-test("graph nav enters LangGraph Studio", async ({ page }) => {
+test("graph nav stays disabled on localhost", async ({ page }) => {
   await login(page);
-  await page.goto("/graph", { waitUntil: "commit" });
-  await expect(page).toHaveURL(/smith\.langchain\.com\/studio/);
+  const graph = page.locator('[data-nav="graph"]');
+  await expect(graph).toBeVisible();
+  await expect(graph).toHaveAttribute("data-nav-disabled", "true");
+  await expect(graph).toHaveAttribute("aria-disabled", "true");
+  await expect(graph).toHaveCSS("cursor", "not-allowed");
+  await graph.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("only available in prod");
+  await page.goto("/graph");
+  await expect(page).toHaveURL(/\/graph/);
+  await expect(page.locator('[data-graph="disabled"]')).toBeVisible();
+  await expect(page.locator('[data-graph-disabled="true"]')).toHaveText("only available in prod");
 });
 
 test("chat qualifies, drag moves the card, and a bad token stays shut", async ({ page }) => {

@@ -341,7 +341,8 @@
   },
   "graph": {
     "title": "Graph",
-    "waitingSetup": "Link WhatsApp from Candidates before opening Graph Studio."
+    "waitingSetup": "Link WhatsApp from Candidates before opening Graph Studio.",
+    "onlyAvailableInProd": "only available in prod"
   },
   "notFound": {
     "title": "Not found",
