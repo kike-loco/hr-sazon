@@ -12,6 +12,7 @@ export async function GET() {
   const accessToken = jar.get("hr_gcal")?.value?.trim();
   const result = await listUpcomingEvents({
     recruiterId: session.uid,
+    recruiterEmail: session.email,
     accessToken: accessToken || undefined,
     maxResults: 16,
   });
@@ -33,5 +34,6 @@ export async function GET() {
   return NextResponse.json({
     events: result.events,
     email: session.email,
+    calendarId: result.calendarId,
   });
 }

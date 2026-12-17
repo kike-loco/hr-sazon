@@ -8,6 +8,8 @@ export type GoogleCred = {
   accessToken: string;
   /** Unix ms when the access token was stored (Google tokens ~1h). */
   storedAt: number;
+  /** Dedicated HR Sazón secondary calendar id. Never `primary`. */
+  calendarId?: string;
 };
 
 const file = resolve(
@@ -22,6 +24,7 @@ GoogleCred.recruiterId: string @index(exact) .
 GoogleCred.email: string .
 GoogleCred.accessToken: string .
 GoogleCred.storedAt: int .
+GoogleCred.calendarId: string .
 `.trim();
 
 let schemaReady: Promise<void> | null = null;
@@ -68,6 +71,7 @@ async function readAll(): Promise<GoogleCred[]> {
       GoogleCred.email
       GoogleCred.accessToken
       GoogleCred.storedAt
+      GoogleCred.calendarId
     } }`,
   });
   if (!response.ok) return readFileBoard();
@@ -78,6 +82,7 @@ async function readAll(): Promise<GoogleCred[]> {
         "GoogleCred.email"?: string;
         "GoogleCred.accessToken"?: string;
         "GoogleCred.storedAt"?: number;
+        "GoogleCred.calendarId"?: string;
       }[];
     };
   };
@@ -88,6 +93,7 @@ async function readAll(): Promise<GoogleCred[]> {
       email: row["GoogleCred.email"] ?? "",
       accessToken: row["GoogleCred.accessToken"]!,
       storedAt: Number(row["GoogleCred.storedAt"] ?? Date.now()),
+      calendarId: row["GoogleCred.calendarId"]?.trim() || undefined,
     }));
   // Keep the file fallback when Dgraph is empty so a wipe/query miss cannot erase a fresh token.
   if (!rows.length) return readFileBoard();
@@ -96,8 +102,15 @@ async function readAll(): Promise<GoogleCred[]> {
 }
 
 export async function saveGoogleCred(cred: GoogleCred): Promise<void> {
-  const next = { ...cred, storedAt: cred.storedAt || Date.now() };
   const all = await readAll();
+  const previous = all.find((item) => item.recruiterId === cred.recruiterId);
+  const calendarId = cred.calendarId?.trim() || previous?.calendarId;
+  const next: GoogleCred = {
+    ...previous,
+    ...cred,
+    storedAt: cred.storedAt || Date.now(),
+    calendarId: calendarId || undefined,
+  };
   const index = all.findIndex((item) => item.recruiterId === next.recruiterId);
   if (index >= 0) all[index] = next;
   else all.push(next);
@@ -123,6 +136,7 @@ export async function saveGoogleCred(cred: GoogleCred): Promise<void> {
         "GoogleCred.email": next.email,
         "GoogleCred.accessToken": next.accessToken,
         "GoogleCred.storedAt": next.storedAt,
+        "GoogleCred.calendarId": next.calendarId ?? "",
       }],
     }),
   });

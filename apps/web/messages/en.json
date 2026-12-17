@@ -295,15 +295,15 @@
   },
   "calendar": {
     "title": "Calendar",
-    "lede": "Your Google Calendar and upcoming interviews.",
-    "embedTitle": "Google Calendar",
+    "lede": "HR Sazón calendar and upcoming interviews.",
+    "embedTitle": "HR Sazón calendar",
     "upcoming": "Upcoming",
-    "emptyUpcoming": "No upcoming events.",
+    "emptyUpcoming": "No upcoming events on the HR Sazón calendar.",
     "openInGoogle": "Open in Google",
-    "reconnect": "Reconnect Google Calendar (calendar permissions at sign-in).",
+    "reconnect": "Reconnect Google to create or open the HR Sazón calendar. The app asks for app-calendar access and does not show your personal calendar.",
     "signInAgain": "Sign in again",
     "loadError": "Could not load the calendar.",
-    "noEmail": "No session email to embed the calendar."
+    "noEmail": "No HR Sazón calendar to embed."
   },
   "settings": {
     "title": "Settings",

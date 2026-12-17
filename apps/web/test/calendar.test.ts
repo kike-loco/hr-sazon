@@ -4,6 +4,11 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  calendarEmbedUrl,
+  isAppCalendarId,
+  pickAppCalendarId,
+} from "../lib/google-calendar-app.ts";
+import {
   googleCalendarFailure,
   isGoogleCredFresh,
   shouldClearGoogleCred,
@@ -50,6 +55,70 @@ test("stored Google access tokens expire after one hour", () => {
   assert.equal(isGoogleCredFresh(storedAt, storedAt + 30 * 60_000), true);
   assert.equal(isGoogleCredFresh(storedAt, storedAt + 56 * 60_000), false);
   assert.equal(isGoogleCredFresh(0, storedAt), false);
+});
+
+test("app calendar identity rejects primary and reuses HR Sazón", () => {
+  assert.equal(isAppCalendarId("primary"), false);
+  assert.equal(isAppCalendarId("enry1375@gmail.com"), false);
+  assert.equal(isAppCalendarId("abc123@group.calendar.google.com"), true);
+  const picked = pickAppCalendarId(
+    [
+      { id: "enry1375@gmail.com", summary: "HR Sazón", primary: true, accessRole: "owner" },
+      { id: "other@group.calendar.google.com", summary: "Personal", accessRole: "owner" },
+      {
+        id: "hr-sazon@group.calendar.google.com",
+        summary: "HR Sazón",
+        description: "Calendario de la app HR Sazón. Solo entrevistas y eventos de reclutamiento.",
+        accessRole: "owner",
+      },
+    ],
+    { recruiterEmail: "enry1375@gmail.com" },
+  );
+  assert.equal(picked, "hr-sazon@group.calendar.google.com");
+  const stored = pickAppCalendarId(
+    [
+      {
+        id: "stored@group.calendar.google.com",
+        summary: "HR Sazón",
+        accessRole: "owner",
+      },
+      {
+        id: "newer@group.calendar.google.com",
+        summary: "HR Sazón",
+        accessRole: "owner",
+      },
+    ],
+    { storedId: "stored@group.calendar.google.com" },
+  );
+  assert.equal(stored, "stored@group.calendar.google.com");
+});
+
+test("embed points at the app calendar id and never the recruiter email", () => {
+  const src = calendarEmbedUrl("abc123@group.calendar.google.com");
+  assert.match(src, /src=abc123%40group\.calendar\.google\.com/);
+  assert.doesNotMatch(src, /enry1375/);
+  assert.match(src, /showCalendars=0/);
+  assert.throws(() => calendarEmbedUrl("enry1375@gmail.com"));
+  assert.throws(() => calendarEmbedUrl("primary"));
+});
+
+test("calendar list, embed, create, and scopes stay on the app calendar", () => {
+  const page = readFileSync(join(root, "app/calendario/page.tsx"), "utf8");
+  const calendar = readFileSync(join(root, "lib/google-calendar.ts"), "utf8");
+  const firebase = readFileSync(join(root, "lib/firebase.ts"), "utf8");
+  const upcoming = readFileSync(join(root, "app/api/calendar/upcoming/route.ts"), "utf8");
+  const store = readFileSync(join(root, "lib/google-cred-store.ts"), "utf8");
+  assert.match(page, /calendarEmbedUrl\(calendarId\)/);
+  assert.match(page, /isAppCalendarId/);
+  assert.doesNotMatch(page, /embedSrc\(email\)/);
+  assert.doesNotMatch(calendar, /calendars\/primary/);
+  assert.match(calendar, /ensureAppCalendar/);
+  assert.match(calendar, /\/calendars\/\$\{calendarId\}\/events/);
+  assert.match(calendar, /users\/me\/calendarList/);
+  assert.match(firebase, /calendar\.app\.created/);
+  assert.match(upcoming, /calendarId: result\.calendarId/);
+  assert.match(store, /calendarId/);
+  assert.match(store, /cred\.calendarId\?\.trim\(\) \|\| previous\?\.calendarId/);
 });
 
 test("calendar pane scrolls inside the locked app shell", () => {

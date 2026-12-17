@@ -1,4 +1,12 @@
-import { deleteGoogleCred, getGoogleCred, type GoogleCred } from "@/lib/google-cred-store";
+import { deleteGoogleCred, getGoogleCred, saveGoogleCred, type GoogleCred } from "@/lib/google-cred-store";
+import {
+  APP_CALENDAR_DESCRIPTION,
+  APP_CALENDAR_SUMMARY,
+  calendarEmbedUrl,
+  isAppCalendarId,
+  pickAppCalendarId,
+  type CalendarListEntry,
+} from "@/lib/google-calendar-app";
 import {
   googleCalendarFailure,
   isGoogleCredFresh,
@@ -24,6 +32,10 @@ export type CalendarEventSummary = {
   htmlLink?: string;
 };
 
+export { calendarEmbedUrl };
+
+const CALENDAR_API = "https://www.googleapis.com/calendar/v3";
+
 function parseSlot(slot: string): Date | null {
   const trimmed = slot.trim();
   // "YYYY-MM-DD HH:mm" (UTC wall from offerSlots)
@@ -39,10 +51,168 @@ async function resolveToken(
   recruiterId: string,
   accessToken?: string,
 ): Promise<{ token: string; cred?: GoogleCred } | null> {
-  if (accessToken?.trim()) return { token: accessToken.trim() };
+  if (accessToken?.trim()) {
+    const cred = await getGoogleCred(recruiterId);
+    return { token: accessToken.trim(), cred };
+  }
   const cred = await getGoogleCred(recruiterId);
   if (!cred?.accessToken || !isGoogleCredFresh(cred.storedAt)) return null;
   return { token: cred.accessToken, cred };
+}
+
+async function calendarRequest(
+  token: string,
+  url: string,
+  init?: RequestInit,
+): Promise<Response> {
+  return fetch(url, {
+    ...init,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(init?.body ? { "content-type": "application/json" } : {}),
+      ...init?.headers,
+    },
+  });
+}
+
+async function denyOrApi(
+  recruiterId: string,
+  response: Response,
+  logType: string,
+  options?: { reconnectOnForbidden?: boolean },
+): Promise<{ ok: false; error: string }> {
+  const text = await response.text().catch(() => "");
+  if (response.status === 401 || response.status === 403) {
+    const failure = googleCalendarFailure(response.status, text);
+    const kind = options?.reconnectOnForbidden
+      && response.status === 403
+      && failure.reason !== "accessNotConfigured"
+      ? "auth"
+      : failure.kind;
+    if (shouldClearGoogleCred(kind)) {
+      await deleteGoogleCred(recruiterId).catch(() => undefined);
+    }
+    console.error(JSON.stringify({
+      type: logType,
+      status: response.status,
+      reason: failure.reason,
+    }));
+    return { ok: false, error: kind };
+  }
+  console.error(JSON.stringify({
+    type: `${logType}_failed`,
+    status: response.status,
+    body: text.slice(0, 300),
+  }));
+  return { ok: false, error: "api" };
+}
+
+async function listOwnedCalendars(
+  token: string,
+): Promise<{ ok: true; items: CalendarListEntry[] } | { ok: false; status: number; body: string }> {
+  const items: CalendarListEntry[] = [];
+  let pageToken = "";
+  for (let page = 0; page < 8; page += 1) {
+    const params = new URLSearchParams({
+      maxResults: "250",
+      minAccessRole: "owner",
+      showHidden: "true",
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+    const response = await calendarRequest(
+      token,
+      `${CALENDAR_API}/users/me/calendarList?${params}`,
+    );
+    if (!response.ok) {
+      return { ok: false, status: response.status, body: await response.text().catch(() => "") };
+    }
+    const body = (await response.json()) as {
+      items?: CalendarListEntry[];
+      nextPageToken?: string;
+    };
+    items.push(...(body.items ?? []));
+    pageToken = body.nextPageToken?.trim() ?? "";
+    if (!pageToken) break;
+  }
+  return { ok: true, items };
+}
+
+async function persistCalendarId(recruiterId: string, cred: GoogleCred | undefined, calendarId: string) {
+  const current = cred ?? await getGoogleCred(recruiterId);
+  if (!current?.accessToken) return;
+  if (current.calendarId === calendarId) return;
+  await saveGoogleCred({ ...current, calendarId }).catch(() => undefined);
+}
+
+async function createAppCalendar(
+  token: string,
+): Promise<{ ok: true; calendarId: string } | { ok: false; status: number; body: string }> {
+  const response = await calendarRequest(token, `${CALENDAR_API}/calendars`, {
+    method: "POST",
+    body: JSON.stringify({
+      summary: APP_CALENDAR_SUMMARY,
+      description: APP_CALENDAR_DESCRIPTION,
+      timeZone: "Europe/Madrid",
+    }),
+  });
+  if (!response.ok) {
+    return { ok: false, status: response.status, body: await response.text().catch(() => "") };
+  }
+  const created = (await response.json()) as { id?: string };
+  const calendarId = created.id?.trim() ?? "";
+  if (!isAppCalendarId(calendarId)) {
+    return { ok: false, status: 502, body: "missing calendar id" };
+  }
+  return { ok: true, calendarId };
+}
+
+export async function ensureAppCalendar(input: {
+  recruiterId: string;
+  recruiterEmail?: string;
+  accessToken?: string;
+}): Promise<{ ok: true; calendarId: string; token: string } | { ok: false; error: string }> {
+  const resolved = await resolveToken(input.recruiterId, input.accessToken);
+  if (!resolved) return { ok: false, error: "token" };
+
+  const listed = await listOwnedCalendars(resolved.token);
+  if (!listed.ok) {
+    if (listed.status === 401 || listed.status === 403) {
+      const fake = new Response(listed.body, { status: listed.status });
+      return denyOrApi(input.recruiterId, fake, "gcal.list_denied", { reconnectOnForbidden: true });
+    }
+    console.error(JSON.stringify({ type: "gcal.list_failed", status: listed.status }));
+    return { ok: false, error: "api" };
+  }
+
+  const existing = pickAppCalendarId(listed.items, {
+    storedId: resolved.cred?.calendarId,
+    recruiterEmail: input.recruiterEmail ?? resolved.cred?.email,
+  });
+  if (existing) {
+    await persistCalendarId(input.recruiterId, resolved.cred, existing);
+    return { ok: true, calendarId: existing, token: resolved.token };
+  }
+
+  const created = await createAppCalendar(resolved.token);
+  if (!created.ok) {
+    if (created.status === 401 || created.status === 403) {
+      const fake = new Response(created.body, { status: created.status });
+      return denyOrApi(input.recruiterId, fake, "gcal.create_calendar_denied", { reconnectOnForbidden: true });
+    }
+    console.error(JSON.stringify({ type: "gcal.create_calendar_failed", status: created.status }));
+    return { ok: false, error: "api" };
+  }
+
+  const relisted = await listOwnedCalendars(resolved.token);
+  const reused = relisted.ok
+    ? pickAppCalendarId(relisted.items, {
+      storedId: created.calendarId,
+      recruiterEmail: input.recruiterEmail ?? resolved.cred?.email,
+    })
+    : created.calendarId;
+  const calendarId = reused && isAppCalendarId(reused) ? reused : created.calendarId;
+  await persistCalendarId(input.recruiterId, resolved.cred, calendarId);
+  return { ok: true, calendarId, token: resolved.token };
 }
 
 export async function createInterviewEvent(
@@ -50,8 +220,12 @@ export async function createInterviewEvent(
 ): Promise<{ ok: true; eventId: string; htmlLink?: string } | { ok: false; error: string }> {
   const start = parseSlot(input.slot);
   if (!start) return { ok: false, error: "slot" };
-  const resolved = await resolveToken(input.recruiterId, input.accessToken);
-  if (!resolved) return { ok: false, error: "token" };
+  const ensured = await ensureAppCalendar({
+    recruiterId: input.recruiterId,
+    recruiterEmail: input.recruiterEmail,
+    accessToken: input.accessToken,
+  });
+  if (!ensured.ok) return ensured;
 
   const minutes = input.durationMinutes ?? 30;
   const end = new Date(start.getTime() + minutes * 60_000);
@@ -76,30 +250,15 @@ export async function createInterviewEvent(
     },
   };
 
-  const response = await fetch(
-    "https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all",
-    {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${resolved.token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(body),
-    },
+  const calendarId = encodeURIComponent(ensured.calendarId);
+  const response = await calendarRequest(
+    ensured.token,
+    `${CALENDAR_API}/calendars/${calendarId}/events?sendUpdates=all`,
+    { method: "POST", body: JSON.stringify(body) },
   );
 
   if (response.status === 401 || response.status === 403) {
-    const text = await response.text().catch(() => "");
-    const failure = googleCalendarFailure(response.status, text);
-    if (shouldClearGoogleCred(failure.kind)) {
-      await deleteGoogleCred(input.recruiterId).catch(() => undefined);
-    }
-    console.error(JSON.stringify({
-      type: "gcal.create_denied",
-      status: response.status,
-      reason: failure.reason,
-    }));
-    return { ok: false, error: failure.kind };
+    return denyOrApi(input.recruiterId, response, "gcal.create_denied");
   }
   if (!response.ok) {
     const text = await response.text().catch(() => "");
@@ -118,11 +277,19 @@ export async function createInterviewEvent(
 
 export async function listUpcomingEvents(input: {
   recruiterId: string;
+  recruiterEmail?: string;
   accessToken?: string;
   maxResults?: number;
-}): Promise<{ ok: true; events: CalendarEventSummary[] } | { ok: false; error: string }> {
-  const resolved = await resolveToken(input.recruiterId, input.accessToken);
-  if (!resolved) return { ok: false, error: "token" };
+}): Promise<
+  | { ok: true; events: CalendarEventSummary[]; calendarId: string }
+  | { ok: false; error: string }
+> {
+  const ensured = await ensureAppCalendar({
+    recruiterId: input.recruiterId,
+    recruiterEmail: input.recruiterEmail,
+    accessToken: input.accessToken,
+  });
+  if (!ensured.ok) return ensured;
 
   const params = new URLSearchParams({
     maxResults: String(input.maxResults ?? 12),
@@ -130,22 +297,13 @@ export async function listUpcomingEvents(input: {
     orderBy: "startTime",
     timeMin: new Date().toISOString(),
   });
-  const response = await fetch(
-    `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params}`,
-    { headers: { authorization: `Bearer ${resolved.token}` } },
+  const calendarId = encodeURIComponent(ensured.calendarId);
+  const response = await calendarRequest(
+    ensured.token,
+    `${CALENDAR_API}/calendars/${calendarId}/events?${params}`,
   );
   if (response.status === 401 || response.status === 403) {
-    const text = await response.text().catch(() => "");
-    const failure = googleCalendarFailure(response.status, text);
-    if (shouldClearGoogleCred(failure.kind)) {
-      await deleteGoogleCred(input.recruiterId).catch(() => undefined);
-    }
-    console.error(JSON.stringify({
-      type: "gcal.upcoming_denied",
-      status: response.status,
-      reason: failure.reason,
-    }));
-    return { ok: false, error: failure.kind };
+    return denyOrApi(input.recruiterId, response, "gcal.upcoming_denied");
   }
   if (!response.ok) return { ok: false, error: "api" };
 
@@ -167,10 +325,5 @@ export async function listUpcomingEvents(input: {
       end: item.end?.dateTime ?? item.end?.date ?? "",
       htmlLink: item.htmlLink,
     }));
-  return { ok: true, events };
-}
-
-export function calendarEmbedUrl(email: string, timeZone = "Europe/Madrid"): string {
-  const src = encodeURIComponent(email);
-  return `https://calendar.google.com/calendar/embed?src=${src}&ctz=${encodeURIComponent(timeZone)}&mode=WEEK`;
+  return { ok: true, events, calendarId: ensured.calendarId };
 }

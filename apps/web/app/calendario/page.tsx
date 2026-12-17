@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { trackEvent } from "@/lib/logrocket-client";
 import { googleSignIn } from "@/lib/firebase";
+import { calendarEmbedUrl, isAppCalendarId } from "@/lib/google-calendar-app";
 import { Button } from "@/components/ui/button";
 import { Stage } from "@/components/stage";
 
@@ -30,14 +31,10 @@ function formatWhen(iso: string): string {
   });
 }
 
-function embedSrc(email: string): string {
-  return `https://calendar.google.com/calendar/embed?src=${encodeURIComponent(email)}&ctz=${encodeURIComponent("Europe/Madrid")}&mode=WEEK`;
-}
-
 export default function CalendarioPage() {
   const t = useTranslations("calendar");
   const [phase, setPhase] = useState<Phase>("loading");
-  const [email, setEmail] = useState("");
+  const [calendarId, setCalendarId] = useState("");
   const [events, setEvents] = useState<UpcomingEvent[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -51,8 +48,7 @@ export default function CalendarioPage() {
           if (!stop) setPhase("auth");
           return;
         }
-        const session = (await sessionRes.json()) as { email?: string };
-        if (session.email) setEmail(session.email);
+        await sessionRes.json();
 
         const upcoming = await fetch("/api/calendar/upcoming");
         if (upcoming.status === 401) {
@@ -65,10 +61,15 @@ export default function CalendarioPage() {
         }
         const body = (await upcoming.json()) as {
           events?: UpcomingEvent[];
-          email?: string;
+          calendarId?: string;
         };
         if (stop) return;
-        if (body.email) setEmail(body.email);
+        const nextId = body.calendarId?.trim() ?? "";
+        if (!isAppCalendarId(nextId)) {
+          setPhase("error");
+          return;
+        }
+        setCalendarId(nextId);
         setEvents(body.events ?? []);
         setPhase("ready");
       } catch {
@@ -130,10 +131,10 @@ export default function CalendarioPage() {
       <Stage show={phase === "ready"} className="calendar-stage">
         <div className="calendar-board">
           <div className="calendar-embed overflow-hidden rounded-xl border border-border/60 bg-background shadow-sm">
-            {email ? (
+            {calendarId ? (
               <iframe
                 title={t("embedTitle")}
-                src={embedSrc(email)}
+                src={calendarEmbedUrl(calendarId)}
                 className="calendar-embed-frame w-full border-0"
                 loading="lazy"
                 referrerPolicy="no-referrer-when-downgrade"
