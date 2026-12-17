@@ -79,6 +79,51 @@ export function normalizeEmploymentType(value: unknown): EmploymentType | "" {
   return EMPLOYMENT_TYPE_ALIASES[key] ?? "";
 }
 
+export type JobFormField = "title" | "jdUrl" | "contact";
+
+export type JobFormIssue = {
+  field: JobFormField;
+  code: "missing" | "invalid";
+};
+
+/** Placeholder-like JD text, including the `https://…` hint shown in the form. */
+function isPlaceholderJdUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  return /^(https?:\/\/)?[.…]+\/?$/i.test(trimmed);
+}
+
+/** True for a real http(s) JD URL with a host. Placeholders and junk fail. */
+export function isJobJdUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || isPlaceholderJdUrl(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    const host = parsed.hostname;
+    if (!host || !/[a-z0-9]/i.test(host)) return false;
+    if (host !== "localhost" && !host.includes(".")) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Required New job / Edit job fields. Empty means the form can be saved. */
+export function jobFormIssues(input: {
+  title: string;
+  jdUrl: string;
+  contact: string;
+}): JobFormIssue[] {
+  const issues: JobFormIssue[] = [];
+  if (!input.title.trim()) issues.push({ field: "title", code: "missing" });
+  const jdUrl = input.jdUrl.trim();
+  if (!jdUrl) issues.push({ field: "jdUrl", code: "missing" });
+  else if (!isJobJdUrl(jdUrl)) issues.push({ field: "jdUrl", code: "invalid" });
+  if (!input.contact.trim()) issues.push({ field: "contact", code: "missing" });
+  return issues;
+}
+
 /** True when the value is empty or maps onto a canonical employment type. */
 export function isEmploymentTypeInput(value: unknown): boolean {
   if (value === undefined || value === null) return true;

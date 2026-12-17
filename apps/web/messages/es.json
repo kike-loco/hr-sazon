@@ -173,6 +173,12 @@
       "cv": "CV"
     },
     "fieldsRequired": "Título, enlace JD y contacto son obligatorios.",
+    "fieldErrorTitle": "Escribe el título del job.",
+    "fieldErrorJdMissing": "Pega el enlace del JD. https://… es solo un placeholder.",
+    "fieldErrorJdInvalid": "Escribe un enlace JD completo que empiece por https://.",
+    "fieldErrorContact": "Escribe un contacto.",
+    "addBlockedTitle": "No se pudo añadir el job",
+    "updateBlockedTitle": "No se pudo actualizar el job",
     "saved": "Job guardado.",
     "saveError": "No se pudo guardar el job. Inténtalo de nuevo.",
     "loadError": "No se pudieron cargar los jobs. Recarga la página.",

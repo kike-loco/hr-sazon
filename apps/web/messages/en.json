@@ -173,6 +173,12 @@
       "cv": "CV"
     },
     "fieldsRequired": "Title, JD link, and contact are required.",
+    "fieldErrorTitle": "Enter a job title.",
+    "fieldErrorJdMissing": "Paste the JD link. https://… is only a placeholder.",
+    "fieldErrorJdInvalid": "Enter a full JD link that starts with https://.",
+    "fieldErrorContact": "Enter a contact.",
+    "addBlockedTitle": "Could not add the job",
+    "updateBlockedTitle": "Could not update the job",
     "saved": "Job saved.",
     "saveError": "Could not save the job. Try again.",
     "loadError": "Could not load jobs. Reload the page.",

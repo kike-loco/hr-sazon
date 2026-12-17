@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
+import { sileo } from "sileo";
 import { Button } from "@/components/ui/button";
 import { Stage } from "@/components/stage";
 import {
@@ -11,11 +12,14 @@ import {
 import {
   EMPLOYMENT_TYPES,
   hydrateJobs,
+  jobFormIssues,
   JOB_STATUSES,
   LOCKED_REQUIRED_FIELDS as LOCKED_JOB_FIELDS,
   normalizeEmploymentType,
   type EmploymentType,
   type Job,
+  type JobFormField,
+  type JobFormIssue,
   type JobStatus,
   type ScreeningFieldId,
 } from "@/lib/jobs";
@@ -51,6 +55,21 @@ const emptyForm = {
   requiredFields: [...LOCKED_JOB_FIELDS] as ScreeningFieldId[],
 };
 
+const JOB_FIELD_SELECTOR: Record<JobFormField, string> = {
+  title: '[data-field="job-title"]',
+  jdUrl: '[data-field="job-jd-url"]',
+  contact: '[data-field="job-contact"]',
+};
+
+function issueMessage(
+  issue: JobFormIssue,
+  t: ReturnType<typeof useTranslations<"jobs">>,
+): string {
+  if (issue.field === "title") return t("fieldErrorTitle");
+  if (issue.field === "contact") return t("fieldErrorContact");
+  return issue.code === "invalid" ? t("fieldErrorJdInvalid") : t("fieldErrorJdMissing");
+}
+
 function jdLabel(url: string) {
   try {
     const parsed = new URL(url);
@@ -70,6 +89,8 @@ export function JobsManager() {
   const [composerOpen, setComposerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [formAlert, setFormAlert] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<JobFormField, string>>>({});
 
   const loadJobs = useCallback(async () => {
     setPhase("loading");
@@ -91,11 +112,17 @@ export function JobsManager() {
     void loadJobs();
   }, [loadJobs]);
 
+  function clearFormFeedback() {
+    setNotice("");
+    setFormAlert("");
+    setFieldErrors({});
+  }
+
   function startCreate() {
     setEditingId(null);
     setForm(emptyForm);
     setComposerOpen(true);
-    setNotice("");
+    clearFormFeedback();
   }
 
   function startEdit(row: Job) {
@@ -111,7 +138,7 @@ export function JobsManager() {
       status: row.status,
       requiredFields: row.requiredFields,
     });
-    setNotice("");
+    clearFormFeedback();
   }
 
   function toggleRequired(field: ScreeningFieldId, on: boolean) {
@@ -131,17 +158,40 @@ export function JobsManager() {
     setEditingId(null);
     setForm(emptyForm);
     setComposerOpen(false);
+    clearFormFeedback();
+  }
+
+  function showFormIssues(issues: JobFormIssue[]) {
+    const nextErrors: Partial<Record<JobFormField, string>> = {};
+    for (const issue of issues) {
+      nextErrors[issue.field] = issueMessage(issue, t);
+    }
+    const summary = issues.map((issue) => issueMessage(issue, t)).join(" ");
+    const title = editingId ? t("updateBlockedTitle") : t("addBlockedTitle");
+    setFieldErrors(nextErrors);
+    setFormAlert(`${title}. ${summary}`);
     setNotice("");
+    sileo.error({ title, description: summary });
+    const first = issues[0];
+    if (first) {
+      const selector = JOB_FIELD_SELECTOR[first.field];
+      queueMicrotask(() => {
+        const el = document.querySelector<HTMLInputElement>(selector);
+        el?.focus();
+        el?.scrollIntoView({ block: "center", behavior: "smooth" });
+      });
+    }
   }
 
   async function saveJob(event: React.FormEvent) {
     event.preventDefault();
-    if (!form.title.trim() || !form.jdUrl.trim() || !form.contact.trim()) {
-      setNotice(t("fieldsRequired"));
+    const issues = jobFormIssues(form);
+    if (issues.length) {
+      showFormIssues(issues);
       return;
     }
     setBusy(true);
-    setNotice("");
+    clearFormFeedback();
     try {
       const response = await fetch(editingId ? `/api/jobs/${editingId}` : "/api/jobs", {
         method: editingId ? "PATCH" : "POST",
@@ -149,15 +199,23 @@ export function JobsManager() {
         body: JSON.stringify(form),
       });
       if (!response.ok) {
-        setNotice(t("saveError"));
+        const saveError = t("saveError");
+        setFormAlert(saveError);
+        setNotice(saveError);
+        sileo.error({ title: saveError });
         setBusy(false);
         return;
       }
+      const saved = t("saved");
       resetForm();
       await loadJobs();
-      setNotice(t("saved"));
+      setNotice(saved);
+      sileo.success({ title: saved });
     } catch {
-      setNotice(t("saveError"));
+      const saveError = t("saveError");
+      setFormAlert(saveError);
+      setNotice(saveError);
+      sileo.error({ title: saveError });
     } finally {
       setBusy(false);
     }
@@ -169,13 +227,17 @@ export function JobsManager() {
     try {
       const response = await fetch(`/api/jobs/${id}`, { method: "DELETE" });
       if (!response.ok) {
-        setNotice(t("saveError"));
+        const saveError = t("saveError");
+        setNotice(saveError);
+        sileo.error({ title: saveError });
         return;
       }
       if (editingId === id) resetForm();
       await loadJobs();
     } catch {
-      setNotice(t("saveError"));
+      const saveError = t("saveError");
+      setNotice(saveError);
+      sileo.error({ title: saveError });
     } finally {
       setBusy(false);
     }
@@ -183,6 +245,14 @@ export function JobsManager() {
 
   function setField<K extends keyof typeof emptyForm>(key: K, value: (typeof emptyForm)[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
+    if (key === "title" || key === "jdUrl" || key === "contact") {
+      setFieldErrors((prev) => {
+        if (!prev[key]) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
   }
 
   function employmentLabel(value: string) {
@@ -225,10 +295,15 @@ export function JobsManager() {
           </div>
 
           {composerOpen ? (
-            <form className="jobs-form" onSubmit={(event) => void saveJob(event)}>
+            <form className="jobs-form" noValidate onSubmit={(event) => void saveJob(event)}>
               <h2 className="jobs-form-title">{editingId ? t("edit") : t("add")}</h2>
+              {formAlert ? (
+                <p className="jobs-form-alert" role="alert" data-job-form-alert="">
+                  {formAlert}
+                </p>
+              ) : null}
               <div className="jobs-form-grid">
-                <label className="settings-field">
+                <label className="settings-field" data-invalid={fieldErrors.title ? "true" : undefined}>
                   <span>{t("titleField")}</span>
                   <input
                     value={form.title}
@@ -236,9 +311,14 @@ export function JobsManager() {
                     disabled={busy}
                     data-field="job-title"
                     autoComplete="off"
+                    aria-invalid={fieldErrors.title ? true : undefined}
+                    aria-describedby={fieldErrors.title ? "job-title-error" : undefined}
                   />
+                  {fieldErrors.title ? (
+                    <em id="job-title-error" className="jobs-field-error">{fieldErrors.title}</em>
+                  ) : null}
                 </label>
-                <label className="settings-field">
+                <label className="settings-field" data-invalid={fieldErrors.jdUrl ? "true" : undefined}>
                   <span>{t("jdUrl")}</span>
                   <input
                     type="url"
@@ -248,9 +328,14 @@ export function JobsManager() {
                     placeholder={t("jdUrlPlaceholder")}
                     data-field="job-jd-url"
                     autoComplete="off"
+                    aria-invalid={fieldErrors.jdUrl ? true : undefined}
+                    aria-describedby={fieldErrors.jdUrl ? "job-jd-url-error" : undefined}
                   />
+                  {fieldErrors.jdUrl ? (
+                    <em id="job-jd-url-error" className="jobs-field-error">{fieldErrors.jdUrl}</em>
+                  ) : null}
                 </label>
-                <label className="settings-field">
+                <label className="settings-field" data-invalid={fieldErrors.contact ? "true" : undefined}>
                   <span>{t("contact")}</span>
                   <input
                     value={form.contact}
@@ -258,7 +343,12 @@ export function JobsManager() {
                     disabled={busy}
                     data-field="job-contact"
                     autoComplete="off"
+                    aria-invalid={fieldErrors.contact ? true : undefined}
+                    aria-describedby={fieldErrors.contact ? "job-contact-error" : undefined}
                   />
+                  {fieldErrors.contact ? (
+                    <em id="job-contact-error" className="jobs-field-error">{fieldErrors.contact}</em>
+                  ) : null}
                 </label>
                 <label className="settings-field">
                   <span>{t("location")}</span>

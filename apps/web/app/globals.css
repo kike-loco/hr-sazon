@@ -2484,6 +2484,36 @@ body.is-grabbing, body.is-grabbing * { cursor: grabbing; }
   font-size: 1.05rem;
 }
 
+.jobs-form-alert {
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1.5px solid color-mix(in oklab, var(--destructive) 55%, var(--border));
+  border-radius: 0.55rem;
+  background: color-mix(in oklab, var(--destructive) 10%, var(--background));
+  color: var(--destructive);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.jobs-field-error {
+  margin: 0.15rem 0 0;
+  color: var(--destructive);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.settings-field[data-invalid="true"] > span {
+  color: var(--destructive);
+}
+
+.settings-field[data-invalid="true"] input:not([type="checkbox"]),
+.settings-field[data-invalid="true"] input:not([type="checkbox"]):focus-visible {
+  border-color: var(--destructive);
+  box-shadow:
+    inset 0 1px 3px color-mix(in oklab, var(--ink) 10%, transparent),
+    0 0 0 3px color-mix(in oklab, var(--destructive) 22%, transparent);
+}
+
 .jobs-form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

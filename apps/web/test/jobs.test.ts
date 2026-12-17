@@ -5,6 +5,8 @@ import {
   hydrateJobs,
   isEmploymentTypeInput,
   isJobAssignable,
+  isJobJdUrl,
+  jobFormIssues,
   normalizeEmploymentType,
   normalizeJobStatus,
 } from "../lib/jobs.ts";
@@ -94,6 +96,58 @@ test("hydrateJob stores a canonical employment type", () => {
     updatedAt: "2026-12-09T13:52:42.039Z",
   });
   assert.equal(job?.employmentType, "full-time");
+});
+
+test("isJobJdUrl accepts a real http(s) JD link and rejects placeholders", () => {
+  assert.equal(isJobJdUrl("https://example.com/jd/repartidor"), true);
+  assert.equal(isJobJdUrl("http://localhost:3010/jd"), true);
+  assert.equal(isJobJdUrl(""), false);
+  assert.equal(isJobJdUrl("https://…"), false);
+  assert.equal(isJobJdUrl("https://..."), false);
+  assert.equal(isJobJdUrl("https://.../"), false);
+  assert.equal(isJobJdUrl("not-a-url"), false);
+  assert.equal(isJobJdUrl("ftp://example.com/jd"), false);
+});
+
+test("jobFormIssues flags a missing JD when the rest of the New job form is filled", () => {
+  assert.deepEqual(
+    jobFormIssues({
+      title: "Uber eats driver",
+      jdUrl: "",
+      contact: "+52554455667788",
+    }),
+    [{ field: "jdUrl", code: "missing" }],
+  );
+});
+
+test("jobFormIssues treats the JD placeholder as an invalid link", () => {
+  assert.deepEqual(
+    jobFormIssues({
+      title: "Uber eats driver",
+      jdUrl: "https://…",
+      contact: "+52554455667788",
+    }),
+    [{ field: "jdUrl", code: "invalid" }],
+  );
+});
+
+test("jobFormIssues lists every missing required field", () => {
+  assert.deepEqual(jobFormIssues({ title: "  ", jdUrl: "  ", contact: "" }), [
+    { field: "title", code: "missing" },
+    { field: "jdUrl", code: "missing" },
+    { field: "contact", code: "missing" },
+  ]);
+});
+
+test("jobFormIssues is empty for a complete job with a real JD URL", () => {
+  assert.deepEqual(
+    jobFormIssues({
+      title: "Uber eats driver",
+      jdUrl: "https://example.com/jd/uber-eats-driver",
+      contact: "+52554455667788",
+    }),
+    [],
+  );
 });
 
 test("effectiveRequiredFields prefers a candidate override over the job list", () => {
