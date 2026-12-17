@@ -1,0 +1,10 @@
+---
+description: Use when the user asks to reset production, wipe prod, or clear HR Sazón sessions, records, jobs, or WhatsApp pairings while keeping prefilled messages.
+alwaysApply: false
+---
+
+# Production reset
+
+Read and follow `.cursor/skills/reset/SKILL.md` before changing production data.
+
+Run `bash .cursor/skills/reset/scripts/reset-prod.sh --dry-run` first. Run `--yes` only after the user explicitly asks to reset or wipe production.
