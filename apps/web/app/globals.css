@@ -331,6 +331,120 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   overflow: hidden;
 }
 
+/* Calendar: lock the app shell and scroll inside the calendar pane. */
+.wrap:has(.calendar-page) {
+  width: min(1480px, calc(100% - 2.5rem));
+  max-width: min(1480px, calc(100% - 2.5rem));
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  max-height: none;
+  overflow: clip;
+  padding-bottom: 0.75rem;
+}
+
+.wrap:has(.calendar-page) > * {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+}
+
+[data-slot="sidebar-inset"]:has(.calendar-page) {
+  height: 100svh;
+  max-height: 100svh;
+  min-height: 0;
+  overflow: clip;
+}
+
+.calendar-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 100%;
+  max-width: 100%;
+  overflow: clip;
+}
+
+.calendar-head { flex-shrink: 0; }
+
+.calendar-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 100%;
+  overflow: clip;
+}
+
+.calendar-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: stretch;
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.calendar-embed {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: min(70vh, 40rem);
+  max-width: 100%;
+  overflow: clip;
+}
+
+.calendar-embed-frame {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: min(70vh, 40rem);
+  height: min(70vh, 40rem);
+  border: 0;
+}
+
+.calendar-upcoming {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (min-width: 64rem) {
+  .calendar-board {
+    grid-template-columns: minmax(0, 1fr) 280px;
+    overflow: clip;
+  }
+
+  .calendar-embed {
+    min-height: 0;
+    height: 100%;
+    max-height: 100%;
+  }
+
+  .calendar-embed-frame {
+    min-height: 0;
+    height: 100%;
+  }
+
+  .calendar-upcoming {
+    min-height: 0;
+    max-height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
 .page-stack {
   display: flex;
   flex-direction: column;

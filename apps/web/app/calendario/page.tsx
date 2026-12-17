@@ -101,7 +101,7 @@ export default function CalendarioPage() {
 
   return (
     <div className="calendar-page" data-page="calendario">
-      <header className="mb-6">
+      <header className="calendar-head mb-6">
         <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-white">
           {t("title")}
         </h1>
@@ -127,14 +127,14 @@ export default function CalendarioPage() {
         </p>
       </Stage>
 
-      <Stage show={phase === "ready"}>
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
-          <div className="overflow-hidden rounded-xl border border-border/60 bg-background shadow-sm">
+      <Stage show={phase === "ready"} className="calendar-stage">
+        <div className="calendar-board">
+          <div className="calendar-embed overflow-hidden rounded-xl border border-border/60 bg-background shadow-sm">
             {email ? (
               <iframe
                 title={t("embedTitle")}
                 src={embedSrc(email)}
-                className="h-[min(70vh,640px)] w-full border-0"
+                className="calendar-embed-frame w-full border-0"
                 loading="lazy"
                 referrerPolicy="no-referrer-when-downgrade"
               />
@@ -143,7 +143,7 @@ export default function CalendarioPage() {
             )}
           </div>
 
-          <aside className="rounded-xl border border-border/60 bg-muted/20 p-4">
+          <aside className="calendar-upcoming rounded-xl border border-border/60 bg-muted/20 p-4">
             <h2 className="mb-3 text-sm font-medium uppercase tracking-wider text-muted-foreground">
               {t("upcoming")}
             </h2>

@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   googleCalendarFailure,
   isGoogleCredFresh,
   shouldClearGoogleCred,
 } from "../lib/google-calendar-status.ts";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 test("missing token and expired Google auth ask to reconnect", () => {
   assert.equal(googleCalendarFailure(401, "").kind, "auth");
@@ -45,4 +50,19 @@ test("stored Google access tokens expire after one hour", () => {
   assert.equal(isGoogleCredFresh(storedAt, storedAt + 30 * 60_000), true);
   assert.equal(isGoogleCredFresh(storedAt, storedAt + 56 * 60_000), false);
   assert.equal(isGoogleCredFresh(0, storedAt), false);
+});
+
+test("calendar pane scrolls inside the locked app shell", () => {
+  const css = readFileSync(join(root, "app/globals.css"), "utf8");
+  const page = readFileSync(join(root, "app/calendario/page.tsx"), "utf8");
+  assert.match(page, /className="calendar-page"/);
+  assert.match(page, /className="calendar-stage"/);
+  assert.match(page, /className="calendar-board"/);
+  assert.match(page, /className="calendar-upcoming/);
+  assert.match(page, /reconnectCalendar/);
+  assert.match(css, /\.wrap:has\(\.calendar-page\)\s*\{[^}]*overflow:\s*clip/);
+  assert.match(css, /\[data-slot="sidebar-inset"\]:has\(\.calendar-page\)\s*\{[^}]*overflow:\s*clip/);
+  assert.match(css, /\.calendar-page\s*\{[^}]*overflow:\s*clip/);
+  assert.match(css, /\.calendar-board\s*\{[^}]*overflow-y:\s*auto/);
+  assert.match(css, /\.calendar-upcoming\s*\{[^}]*overflow-y:\s*auto/);
 });
