@@ -1135,6 +1135,24 @@ export async function updateCandidateFicha(
   return { ok: true, candidate: next };
 }
 
+/** Persist the recruiter-picked call/interview instant without sending a WhatsApp invite. */
+export async function setCandidateInterviewSlot(
+  id: string,
+  slot: string,
+): Promise<UpdateFichaResult> {
+  const candidate = await getCandidate(id);
+  if (!candidate) return { ok: false, error: "missing" };
+  const trimmed = slot.trim();
+  if (!trimmed) return { ok: false, error: "missing" };
+  const next: Candidate = {
+    ...candidate,
+    interviewSlot: trimmed,
+    updatedAt: new Date().toISOString(),
+  };
+  await save(next);
+  return { ok: true, candidate: next };
+}
+
 /** Attach or replace a recruiter-uploaded CV URL on the candidate. */
 export async function updateCandidateCv(
   id: string,

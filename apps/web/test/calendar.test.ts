@@ -13,6 +13,7 @@ import {
   isGoogleCredFresh,
   shouldClearGoogleCred,
 } from "../lib/google-calendar-status.ts";
+import { clampCallDuration, parseCallStart } from "../lib/calendar-slot.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -119,6 +120,35 @@ test("calendar list, embed, create, and scopes stay on the app calendar", () => 
   assert.match(upcoming, /calendarId: result\.calendarId/);
   assert.match(store, /calendarId/);
   assert.match(store, /cred\.calendarId\?\.trim\(\) \|\| previous\?\.calendarId/);
+});
+
+test("recruiter call picker uses ISO instants and bounded duration", () => {
+  assert.equal(parseCallStart("2026-12-18 10:00"), null);
+  assert.equal(parseCallStart("2026-12-18T10:00"), null);
+  const start = parseCallStart("2026-12-18T16:00:00.000Z");
+  assert.ok(start);
+  assert.equal(start.toISOString(), "2026-12-18T16:00:00.000Z");
+  assert.equal(clampCallDuration(undefined), 30);
+  assert.equal(clampCallDuration(45), 45);
+  assert.equal(clampCallDuration(5), 15);
+  assert.equal(clampCallDuration(180), 120);
+});
+
+test("candidate card can schedule a call onto the app calendar only", () => {
+  const board = readFileSync(join(root, "components/board.tsx"), "utf8");
+  const route = readFileSync(join(root, "app/api/candidates/[id]/call/route.ts"), "utf8");
+  const calendar = readFileSync(join(root, "lib/google-calendar.ts"), "utf8");
+  assert.match(board, /data-action="schedule-call"/);
+  assert.match(board, /data-form="schedule-call"/);
+  assert.match(board, /data-action="reconnect-calendar-call"/);
+  assert.match(board, /\/api\/candidates\/\$\{callId\}\/call/);
+  assert.match(board, /callDisconnected/);
+  assert.match(route, /createInterviewEvent/);
+  assert.match(route, /kind: "call"/);
+  assert.match(route, /isAppCalendarId\(result\.calendarId/);
+  assert.doesNotMatch(route, /calendars\/primary/);
+  assert.match(calendar, /Llamada — \$\{input\.candidateName\}/);
+  assert.match(calendar, /isAppCalendarId\(ensured\.calendarId/);
 });
 
 test("calendar pane scrolls inside the locked app shell", () => {

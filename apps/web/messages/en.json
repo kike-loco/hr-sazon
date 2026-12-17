@@ -61,7 +61,19 @@
     "viewFicha": "View profile",
     "jobTag": "Applying for {job}",
     "jobTagNone": "No job",
-    "create": "Create candidate"
+    "create": "Create candidate",
+    "scheduleCall": "Schedule call",
+    "scheduleCallFor": "Schedule a call with {name}",
+    "callTitle": "Schedule a call",
+    "callDescription": "The call is stored on the HR Sazón calendar, not on your personal calendar.",
+    "callWhen": "Date and time",
+    "callDuration": "Duration",
+    "callDurationMinutes": "{minutes} min",
+    "callSubmit": "Add to the HR Sazón calendar",
+    "callSaving": "Scheduling…",
+    "callSaved": "Call scheduled on the HR Sazón calendar.",
+    "callError": "Could not schedule the call. Try again.",
+    "callDisconnected": "The HR Sazón calendar is disconnected. Reconnect Google to schedule the call. The app asks for app-calendar access and does not show your personal calendar."
   },
   "ficha": {
     "title": "Candidate profile",

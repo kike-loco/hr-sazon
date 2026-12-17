@@ -12,6 +12,9 @@ import {
   isGoogleCredFresh,
   shouldClearGoogleCred,
 } from "@/lib/google-calendar-status";
+import { clampCallDuration, parseCallStart } from "@/lib/calendar-slot";
+
+export { clampCallDuration, parseCallStart };
 
 export type InterviewEventInput = {
   recruiterId: string;
@@ -19,9 +22,11 @@ export type InterviewEventInput = {
   accessToken?: string;
   candidateName: string;
   candidateEmail?: string;
+  candidateId?: string;
   slot: string;
   durationMinutes?: number;
   timeZone?: string;
+  kind?: "interview" | "call";
 };
 
 export type CalendarEventSummary = {
@@ -217,8 +222,11 @@ export async function ensureAppCalendar(input: {
 
 export async function createInterviewEvent(
   input: InterviewEventInput,
-): Promise<{ ok: true; eventId: string; htmlLink?: string } | { ok: false; error: string }> {
-  const start = parseSlot(input.slot);
+): Promise<
+  | { ok: true; eventId: string; htmlLink?: string; calendarId: string }
+  | { ok: false; error: string }
+> {
+  const start = input.kind === "call" ? parseCallStart(input.slot) : parseSlot(input.slot);
   if (!start) return { ok: false, error: "slot" };
   const ensured = await ensureAppCalendar({
     recruiterId: input.recruiterId,
@@ -226,8 +234,13 @@ export async function createInterviewEvent(
     accessToken: input.accessToken,
   });
   if (!ensured.ok) return ensured;
+  if (!isAppCalendarId(ensured.calendarId, input.recruiterEmail)) {
+    return { ok: false, error: "api" };
+  }
 
-  const minutes = input.durationMinutes ?? 30;
+  const minutes = input.kind === "call"
+    ? clampCallDuration(input.durationMinutes)
+    : (input.durationMinutes ?? 30);
   const end = new Date(start.getTime() + minutes * 60_000);
   const timeZone = input.timeZone ?? "UTC";
   const attendees: { email: string }[] = [{ email: input.recruiterEmail }];
@@ -235,9 +248,15 @@ export async function createInterviewEvent(
     attendees.push({ email: input.candidateEmail.trim() });
   }
 
+  const call = input.kind === "call";
+  const candidateId = input.candidateId?.trim();
   const body = {
-    summary: `Entrevista HR — ${input.candidateName}`,
-    description: `Entrevista con ${input.candidateName} (HR Assist).`,
+    summary: call
+      ? `Llamada — ${input.candidateName}`
+      : `Entrevista HR — ${input.candidateName}`,
+    description: call
+      ? `Llamada con ${input.candidateName} (HR Sazón).${candidateId ? ` Candidato ${candidateId}.` : ""}`
+      : `Entrevista con ${input.candidateName} (HR Assist).${candidateId ? ` Candidato ${candidateId}.` : ""}`,
     start: { dateTime: start.toISOString(), timeZone },
     end: { dateTime: end.toISOString(), timeZone },
     attendees,
@@ -272,7 +291,7 @@ export async function createInterviewEvent(
 
   const event = (await response.json()) as { id?: string; htmlLink?: string };
   if (!event.id) return { ok: false, error: "api" };
-  return { ok: true, eventId: event.id, htmlLink: event.htmlLink };
+  return { ok: true, eventId: event.id, htmlLink: event.htmlLink, calendarId: ensured.calendarId };
 }
 
 export async function listUpcomingEvents(input: {

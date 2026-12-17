@@ -91,11 +91,22 @@ import {
 import { cn } from "@/lib/utils";
 import { useScrollFades } from "@/hooks/use-scroll-fades";
 import { useStatusCopy } from "@/hooks/use-status-copy";
-import { DownloadIcon, IdCardIcon, PlusIcon, Trash2Icon, UploadIcon } from "lucide-react";
+import { DownloadIcon, IdCardIcon, PhoneIcon, PlusIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { sileo } from "sileo";
+import { googleSignIn } from "@/lib/firebase";
 
 const CV_ACCEPT = ".pdf,.doc,.docx,.rtf,.txt,.odt,application/pdf";
 const CV_MAX_BYTES = 10 * 1024 * 1024;
+const CALL_DURATIONS = [15, 30, 45, 60] as const;
+
+function defaultCallLocalValue(): string {
+  const date = new Date();
+  date.setSeconds(0, 0);
+  date.setMinutes(0);
+  date.setHours(date.getHours() + 1);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 const boardColumns = BOARD_COLUMNS;
 
@@ -647,6 +658,11 @@ export function Board() {
   const [chatPresent, setChatPresent] = useState(false);
   const [chatId, setChatId] = useState<string | null>(null);
   const [fichaId, setFichaId] = useState<string | null>(null);
+  const [callId, setCallId] = useState<string | null>(null);
+  const [callPhase, setCallPhase] = useState<"checking" | "ready" | "auth" | "saving" | "done" | "error">("checking");
+  const [callStart, setCallStart] = useState(defaultCallLocalValue);
+  const [callDuration, setCallDuration] = useState<(typeof CALL_DURATIONS)[number]>(30);
+  const [callNote, setCallNote] = useState("");
   const [detail, setDetail] = useState<Candidate | null>(null);
   const [detailPhase, setDetailPhase] = useState<Phase>("ready");
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -1024,6 +1040,106 @@ export function Board() {
     setFichaId(null);
   }
 
+  function closeCallDialog() {
+    setCallId(null);
+    setCallPhase("checking");
+    setCallNote("");
+  }
+
+  async function checkCallCalendar() {
+    setCallPhase("checking");
+    setCallNote("");
+    try {
+      const upcoming = await fetch("/api/calendar/upcoming");
+      if (upcoming.status === 401) {
+        setCallPhase("auth");
+        setCallNote(t("candidates.callDisconnected"));
+        return;
+      }
+      if (!upcoming.ok) {
+        setCallPhase("error");
+        setCallNote(t("candidates.callError"));
+        return;
+      }
+      setCallPhase("ready");
+    } catch {
+      setCallPhase("error");
+      setCallNote(t("candidates.callError"));
+    }
+  }
+
+  async function openCallDialog(id: string) {
+    setCallId(id);
+    setCallStart(defaultCallLocalValue());
+    setCallDuration(30);
+    await checkCallCalendar();
+  }
+
+  async function reconnectCallCalendar() {
+    setCallPhase("checking");
+    setCallNote("");
+    try {
+      const { idToken, googleAccessToken } = await googleSignIn();
+      if (!googleAccessToken) throw new Error("calendar");
+      const response = await fetch("/api/session", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ idToken, googleAccessToken }),
+      });
+      if (!response.ok) throw new Error("auth");
+      const body = (await response.json()) as { calendar?: boolean };
+      if (!body.calendar) throw new Error("calendar");
+      await checkCallCalendar();
+    } catch {
+      setCallPhase("auth");
+      setCallNote(t("candidates.callDisconnected"));
+    }
+  }
+
+  async function submitCall(event: FormEvent) {
+    event.preventDefault();
+    if (!callId || callPhase === "saving") return;
+    const start = new Date(callStart);
+    if (Number.isNaN(start.getTime())) {
+      setCallPhase("error");
+      setCallNote(t("candidates.callError"));
+      return;
+    }
+    setCallPhase("saving");
+    setCallNote("");
+    try {
+      const response = await fetch(`/api/candidates/${callId}/call`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          start: start.toISOString(),
+          durationMinutes: callDuration,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        }),
+      });
+      if (response.status === 401) {
+        setCallPhase("auth");
+        setCallNote(t("candidates.callDisconnected"));
+        sileo.error({ title: t("candidates.callDisconnected") });
+        return;
+      }
+      if (!response.ok) {
+        setCallPhase("error");
+        setCallNote(t("candidates.callError"));
+        sileo.error({ title: t("candidates.callError") });
+        return;
+      }
+      setCallPhase("done");
+      setCallNote(t("candidates.callSaved"));
+      sileo.success({ title: t("candidates.callSaved") });
+      trackEvent("candidate_call_scheduled", { id: callId });
+    } catch {
+      setCallPhase("error");
+      setCallNote(t("candidates.callError"));
+      sileo.error({ title: t("candidates.callError") });
+    }
+  }
+
   async function permanentlyDeleteContact() {
     if (!fichaId || deleteBusy) return;
     const id = fichaId;
@@ -1152,8 +1268,11 @@ export function Board() {
                   unnamed={unnamed}
                   viewFicha={t("candidates.viewFicha")}
                   openFichaLabel={(name) => t("candidates.openFicha", { name })}
+                  scheduleCall={t("candidates.scheduleCall")}
+                  scheduleCallLabel={(name) => t("candidates.scheduleCallFor", { name })}
                   onOpen={toggleChat}
                   onOpenFicha={(id) => setFichaId(id)}
+                  onScheduleCall={(id) => void openCallDialog(id)}
                   onMove={requestMove}
                   onDragActivity={noteDragActivity}
                 />
@@ -1311,6 +1430,72 @@ export function Board() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog open={Boolean(callId)} onOpenChange={(open) => { if (!open) closeCallDialog(); }}>
+        <DialogContent className="dialog call-dialog sm:max-w-md" data-dialog="schedule-call">
+          <DialogHeader>
+            <DialogTitle>{t("candidates.callTitle")}</DialogTitle>
+            <DialogDescription>{t("candidates.callDescription")}</DialogDescription>
+          </DialogHeader>
+          {callPhase === "checking" ? (
+            <p className="call-status" role="status">{t("common.loading")}</p>
+          ) : null}
+          {callPhase === "auth" ? (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4" role="alert">
+              <p className="call-status mb-3">{callNote || t("candidates.callDisconnected")}</p>
+              <Button type="button" variant="outline" data-action="reconnect-calendar-call" onClick={() => void reconnectCallCalendar()}>
+                {t("calendar.signInAgain")}
+              </Button>
+            </div>
+          ) : null}
+          {callPhase === "ready" || callPhase === "saving" || callPhase === "done" || callPhase === "error" ? (
+            <form className="flex flex-col gap-3" data-form="schedule-call" onSubmit={(event) => void submitCall(event)}>
+              <label className="field">
+                {t("candidates.callWhen")}
+                <Input
+                  type="datetime-local"
+                  data-field="call-start"
+                  value={callStart}
+                  onChange={(event) => setCallStart(event.target.value)}
+                  required
+                  disabled={callPhase === "saving" || callPhase === "done"}
+                />
+              </label>
+              <label className="field">
+                {t("candidates.callDuration")}
+                <select
+                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  data-field="call-duration"
+                  value={callDuration}
+                  onChange={(event) => setCallDuration(Number(event.target.value) as (typeof CALL_DURATIONS)[number])}
+                  disabled={callPhase === "saving" || callPhase === "done"}
+                >
+                  {CALL_DURATIONS.map((minutes) => (
+                    <option key={minutes} value={minutes}>
+                      {t("candidates.callDurationMinutes", { minutes })}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {callNote ? (
+                <p className="call-status" role={callPhase === "done" ? "status" : "alert"} data-call-note={callPhase}>
+                  {callNote}
+                </p>
+              ) : null}
+              <DialogFooter>
+                <Button type="button" variant="outline" data-action="close-call" onClick={closeCallDialog}>
+                  {t("common.close")}
+                </Button>
+                {callPhase !== "done" ? (
+                  <Button type="submit" data-action="submit-call" disabled={callPhase === "saving"}>
+                    {callPhase === "saving" ? t("candidates.callSaving") : t("candidates.callSubmit")}
+                  </Button>
+                ) : null}
+              </DialogFooter>
+            </form>
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={discardOpen} onOpenChange={closeDiscard}>
         <DialogContent className="dialog dialog-discard sm:max-w-md" showCloseButton={false} data-dialog="discard">
@@ -1551,8 +1736,11 @@ function BoardColumn({
   unnamed,
   viewFicha,
   openFichaLabel,
+  scheduleCall,
+  scheduleCallLabel,
   onOpen,
   onOpenFicha,
+  onScheduleCall,
   onMove,
   onDragActivity,
 }: {
@@ -1564,8 +1752,11 @@ function BoardColumn({
   unnamed: string;
   viewFicha: string;
   openFichaLabel: (name: string) => string;
+  scheduleCall: string;
+  scheduleCallLabel: (name: string) => string;
   onOpen: (id: string) => void;
   onOpenFicha: (id: string) => void;
+  onScheduleCall: (id: string) => void;
   onMove: (id: string, status: Status) => void;
   onDragActivity: (active: boolean) => void;
 }) {
@@ -1580,8 +1771,11 @@ function BoardColumn({
         unnamed={unnamed}
         viewFicha={viewFicha}
         openFichaLabel={openFichaLabel}
+        scheduleCall={scheduleCall}
+        scheduleCallLabel={scheduleCallLabel}
         onOpen={onOpen}
         onOpenFicha={onOpenFicha}
+        onScheduleCall={onScheduleCall}
         onMove={onMove}
         onDragActivity={onDragActivity}
       />
@@ -1636,8 +1830,11 @@ function BoardColumn({
               unnamed={unnamed}
               viewFicha={viewFicha}
               openFichaLabel={openFichaLabel}
+              scheduleCall={scheduleCall}
+              scheduleCallLabel={scheduleCallLabel}
               onOpen={onOpen}
               onOpenFicha={onOpenFicha}
+              onScheduleCall={onScheduleCall}
               onDragActivity={onDragActivity}
             />
           </KanbanBoardColumnListItem>
@@ -1656,8 +1853,11 @@ function OutcomesColumn({
   unnamed,
   viewFicha,
   openFichaLabel,
+  scheduleCall,
+  scheduleCallLabel,
   onOpen,
   onOpenFicha,
+  onScheduleCall,
   onMove,
   onDragActivity,
 }: {
@@ -1669,8 +1869,11 @@ function OutcomesColumn({
   unnamed: string;
   viewFicha: string;
   openFichaLabel: (name: string) => string;
+  scheduleCall: string;
+  scheduleCallLabel: (name: string) => string;
   onOpen: (id: string) => void;
   onOpenFicha: (id: string) => void;
+  onScheduleCall: (id: string) => void;
   onMove: (id: string, status: Status) => void;
   onDragActivity: (active: boolean) => void;
 }) {
@@ -1711,8 +1914,11 @@ function OutcomesColumn({
             unnamed={unnamed}
             viewFicha={viewFicha}
             openFichaLabel={openFichaLabel}
+            scheduleCall={scheduleCall}
+            scheduleCallLabel={scheduleCallLabel}
             onOpen={onOpen}
             onOpenFicha={onOpenFicha}
+            onScheduleCall={onScheduleCall}
             onMove={onMove}
             onDragActivity={onDragActivity}
           />
@@ -1735,8 +1941,11 @@ function OutcomeLane({
   unnamed,
   viewFicha,
   openFichaLabel,
+  scheduleCall,
+  scheduleCallLabel,
   onOpen,
   onOpenFicha,
+  onScheduleCall,
   onMove,
   onDragActivity,
 }: {
@@ -1752,8 +1961,11 @@ function OutcomeLane({
   unnamed: string;
   viewFicha: string;
   openFichaLabel: (name: string) => string;
+  scheduleCall: string;
+  scheduleCallLabel: (name: string) => string;
   onOpen: (id: string) => void;
   onOpenFicha: (id: string) => void;
+  onScheduleCall: (id: string) => void;
   onMove: (id: string, status: Status) => void;
   onDragActivity: (active: boolean) => void;
 }) {
@@ -1821,8 +2033,11 @@ function OutcomeLane({
               unnamed={unnamed}
               viewFicha={viewFicha}
               openFichaLabel={openFichaLabel}
+              scheduleCall={scheduleCall}
+              scheduleCallLabel={scheduleCallLabel}
               onOpen={onOpen}
               onOpenFicha={onOpenFicha}
+              onScheduleCall={onScheduleCall}
               onDragActivity={onDragActivity}
             />
           </KanbanBoardColumnListItem>
@@ -1841,8 +2056,11 @@ function CandidateCard({
   unnamed,
   viewFicha,
   openFichaLabel,
+  scheduleCall,
+  scheduleCallLabel,
   onOpen,
   onOpenFicha,
+  onScheduleCall,
   onDragActivity,
 }: {
   candidate: Candidate;
@@ -1853,8 +2071,11 @@ function CandidateCard({
   unnamed: string;
   viewFicha: string;
   openFichaLabel: (name: string) => string;
+  scheduleCall: string;
+  scheduleCallLabel: (name: string) => string;
   onOpen: (id: string) => void;
   onOpenFicha: (id: string) => void;
+  onScheduleCall: (id: string) => void;
   onDragActivity: (active: boolean) => void;
 }) {
   const t = useTranslations();
@@ -1884,6 +2105,11 @@ function CandidateCard({
   function onFichaControlClick(event: SyntheticEvent) {
     event.stopPropagation();
     onOpenFicha(candidate.id);
+  }
+
+  function onCallControlClick(event: SyntheticEvent) {
+    event.stopPropagation();
+    onScheduleCall(candidate.id);
   }
 
   return (
@@ -1957,24 +2183,44 @@ function CandidateCard({
             ) : null}
           </div>
         </div>
-        <span
-          className="card-ficha inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border"
-          data-ficha-open
-          data-action="view-ficha"
-          role="button"
-          tabIndex={-1}
-          aria-label={viewFicha}
-          title={viewFicha}
-          onClick={onFichaControlClick}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              event.stopPropagation();
-              onOpenFicha(candidate.id);
-            }
-          }}
-        >
-          <IdCardIcon className="size-3.5" aria-hidden="true" />
+        <span className="card-actions">
+          <span
+            className="card-call inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border"
+            data-action="schedule-call"
+            role="button"
+            tabIndex={-1}
+            aria-label={scheduleCallLabel(name)}
+            title={scheduleCall}
+            onClick={onCallControlClick}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                event.stopPropagation();
+                onScheduleCall(candidate.id);
+              }
+            }}
+          >
+            <PhoneIcon className="size-3.5" aria-hidden="true" />
+          </span>
+          <span
+            className="card-ficha inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border"
+            data-ficha-open
+            data-action="view-ficha"
+            role="button"
+            tabIndex={-1}
+            aria-label={viewFicha}
+            title={viewFicha}
+            onClick={onFichaControlClick}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                event.stopPropagation();
+                onOpenFicha(candidate.id);
+              }
+            }}
+          >
+            <IdCardIcon className="size-3.5" aria-hidden="true" />
+          </span>
         </span>
       </div>
     </KanbanBoardCard>

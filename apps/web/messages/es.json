@@ -61,7 +61,19 @@
     "viewFicha": "Ver ficha",
     "jobTag": "Postula a {job}",
     "jobTagNone": "Sin job",
-    "create": "Crear candidato"
+    "create": "Crear candidato",
+    "scheduleCall": "Agendar llamada",
+    "scheduleCallFor": "Agendar llamada con {name}",
+    "callTitle": "Agendar llamada",
+    "callDescription": "La llamada queda en el calendario de HR Sazón, no en tu calendario personal.",
+    "callWhen": "Fecha y hora",
+    "callDuration": "Duración",
+    "callDurationMinutes": "{minutes} min",
+    "callSubmit": "Agendar en el calendario de HR Sazón",
+    "callSaving": "Agendando…",
+    "callSaved": "Llamada agendada en el calendario de HR Sazón.",
+    "callError": "No se pudo agendar la llamada. Inténtalo de nuevo.",
+    "callDisconnected": "El calendario de HR Sazón está desconectado. Vuelve a conectar Google para agendar la llamada. Se pide permiso para calendarios de la app, no para mostrar tu calendario personal."
   },
   "ficha": {
     "title": "Ficha del candidato",
