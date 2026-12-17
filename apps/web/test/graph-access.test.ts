@@ -22,6 +22,7 @@ test("graphStudioUrl never points LangSmith at a local agent", () => {
       graphStudioUrl("hr-sazon.raggen.ai"),
       "https://smith.langchain.com/studio/?baseUrl=https%3A%2F%2Fhr-sazon.raggen.ai%2Flg",
     );
+    assert.equal(graphStudioUrl("localhost:3010"), null);
   } finally {
     if (previousPublic === undefined) delete process.env.LANGGRAPH_PUBLIC_URL;
     else process.env.LANGGRAPH_PUBLIC_URL = previousPublic;

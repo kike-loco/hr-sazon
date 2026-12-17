@@ -44,6 +44,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const t = useTranslations("common");
   const tWa = useTranslations("waTour");
   const [who, setWho] = useState("");
+  const [graphHref, setGraphHref] = useState<string | null>(null);
   const bar = useRef<HTMLElement>(null);
   const setupTourRef = useRef<{ destroy: () => void } | null>(null);
   const recruiter = !isPublic(path);
@@ -58,14 +59,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
     void fetch("/api/session").then(async (response) => {
       if (!response.ok) {
         setWho("");
+        setGraphHref(null);
         return;
       }
       const body = (await response.json()) as {
         email: string;
         name?: string;
         uid?: string;
+        graphStudioUrl?: string | null;
       };
       setWho(body.email);
+      setGraphHref(typeof body.graphStudioUrl === "string" && body.graphStudioUrl ? body.graphStudioUrl : null);
       if (body.uid || body.email) {
         identifyRecruiter({
           uid: body.uid || body.email,
@@ -120,6 +124,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     await fetch("/api/session", { method: "DELETE" });
     await firebaseSignOut().catch(() => undefined);
     setWho("");
+    setGraphHref(null);
     router.push("/login");
     router.refresh();
   }
@@ -151,7 +156,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <>
       <a className="skip" href="#contenido">{t("skipToContent")}</a>
       <SidebarProvider>
-        <AppSidebar email={who} onLeave={() => void leave()} />
+        <AppSidebar email={who} graphHref={graphHref} onLeave={() => void leave()} />
         <SidebarInset>
           <SiteHeader />
           <div

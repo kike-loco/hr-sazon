@@ -1,8 +1,9 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { readSession, sessionFor, signSession } from "@/lib/auth";
 import { deleteGoogleCred, getGoogleCred, saveGoogleCred } from "@/lib/google-cred-store";
 import { isGoogleCredFresh } from "@/lib/google-calendar-status";
+import { graphStudioUrl } from "@/lib/graph-access";
 import { sessionFromIdToken } from "@/lib/google";
 
 const GCAL_COOKIE = "hr_gcal";
@@ -43,6 +44,7 @@ export async function GET() {
   const cookieToken = jar.get(GCAL_COOKIE)?.value?.trim() ?? "";
   const stored = cookieToken ? undefined : await getGoogleCred(session.uid);
   const hasCalendar = Boolean(cookieToken) || Boolean(stored?.accessToken && isGoogleCredFresh(stored.storedAt));
+  const host = (await headers()).get("host") ?? "";
   return NextResponse.json({
     uid: session.uid,
     email: session.email,
@@ -51,6 +53,7 @@ export async function GET() {
     photoURL: session.photoURL ?? null,
     role: session.role ?? "reclutador",
     calendarConnected: hasCalendar,
+    graphStudioUrl: graphStudioUrl(host),
   });
 }
 

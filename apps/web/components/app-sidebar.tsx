@@ -40,9 +40,11 @@ const itemDefs = [
 /** raggen AppSidebar chrome — HR routes only (no org switcher). */
 export function AppSidebar({
   email,
+  graphHref,
   onLeave,
 }: {
   email: string;
+  graphHref: string | null;
   onLeave: () => void;
 }) {
   const pathname = usePathname();
@@ -50,11 +52,13 @@ export function AppSidebar({
   const t = useTranslations("nav");
   const tGraph = useTranslations("graph");
   const tCommon = useTranslations("common");
-  const [graphDisabled, setGraphDisabled] = useState(true);
+  const [localGraphHost, setLocalGraphHost] = useState(true);
 
   useEffect(() => {
-    setGraphDisabled(isLocalGraphHost(window.location.hostname));
+    setLocalGraphHost(isLocalGraphHost(window.location.hostname));
   }, []);
+
+  const graphDisabled = localGraphHost || !graphHref;
 
   function closeMobile() {
     if (isMobile) setOpenMobile(false);
@@ -82,10 +86,11 @@ export function AppSidebar({
           </div>
           <SidebarMenu>
             {itemDefs.map((item) => {
-              const active = pathname === item.href;
+              const graphItem = item.titleKey === "graph";
+              const active = !graphItem && pathname === item.href;
               const Icon = item.icon;
               const title = t(item.titleKey);
-              const disabled = item.titleKey === "graph" && graphDisabled;
+              const disabled = graphItem && graphDisabled;
               const itemClass = `flex items-center gap-3 rounded-xl p-2 transition-all duration-300 ${
                 active
                   ? "border border-primary/10 bg-primary/5 shadow-lg shadow-primary/5"
@@ -132,6 +137,20 @@ export function AppSidebar({
                       </TooltipTrigger>
                       <TooltipContent side="right">{tGraph("onlyAvailableInProd")}</TooltipContent>
                     </Tooltip>
+                  ) : graphItem && graphHref ? (
+                    <SidebarMenuButton asChild isActive={false}>
+                      <a
+                        className={itemClass}
+                        href={graphHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-nav={item.titleKey}
+                        data-graph-open="tab"
+                        onClick={closeMobile}
+                      >
+                        {body}
+                      </a>
+                    </SidebarMenuButton>
                   ) : (
                     <SidebarMenuButton asChild isActive={active}>
                       <Link

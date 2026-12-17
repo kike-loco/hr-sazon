@@ -22,7 +22,7 @@ function isLocalPublicUrl(value: string): boolean {
   }
 }
 
-/** Studio deep link for production. Local Graph never points LangSmith at a loopback agent. */
+/** Studio deep link for production. The sidebar Graph control opens this URL in a new tab. */
 export function graphStudioUrl(host: string): string | null {
   if (isLocalGraphHost(host)) return null;
   const rawStudio = (process.env.LANGGRAPH_STUDIO_URL || "https://smith.langchain.com/studio").trim();
