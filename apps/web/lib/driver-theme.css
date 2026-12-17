@@ -13,7 +13,7 @@
 
 /* driver.js paints an SVG path with inline pointer-events:auto, which beats
    stylesheet pointer-events:none. Keep the overlay visual-only so recruiter
-   chrome stays clickable during WA tours. */
+   chrome stays clickable during WA tours, including the portaled user menu. */
 .driver-overlay,
 .driver-overlay * {
   pointer-events: none !important;
@@ -28,11 +28,41 @@ body.driver-active .driver-active-element,
 body.driver-active .driver-active-element *,
 body.driver-active .skip,
 body.driver-active .skip *,
+body.driver-active [data-slot="sidebar-container"],
+body.driver-active [data-slot="sidebar-container"] *,
 body.driver-active [data-slot="sidebar"],
 body.driver-active [data-slot="sidebar"] *,
+body.driver-active [data-mobile="true"],
+body.driver-active [data-mobile="true"] *,
 body.driver-active [data-slot="sidebar-inset"] > header,
-body.driver-active [data-slot="sidebar-inset"] > header * {
+body.driver-active [data-slot="sidebar-inset"] > header *,
+body.driver-active [data-slot="dropdown-menu-content"],
+body.driver-active [data-slot="dropdown-menu-content"] *,
+body.driver-active [data-slot="tooltip-content"],
+body.driver-active [data-slot="tooltip-content"] *,
+body.driver-active [data-radix-popper-content-wrapper],
+body.driver-active [data-radix-popper-content-wrapper] * {
   pointer-events: auto !important;
+}
+
+body.driver-active [data-slot="sidebar-container"],
+body.driver-active [data-mobile="true"],
+body.driver-active [data-slot="sidebar-inset"] > header {
+  z-index: 10001;
+}
+
+/* Overlay sits over the full viewport; keep sidebar chrome fully opaque and above it. */
+body.driver-active [data-slot="sidebar-container"],
+body.driver-active [data-slot="sidebar"],
+body.driver-active [data-mobile="true"] {
+  opacity: 1 !important;
+  filter: none !important;
+}
+
+body.driver-active [data-slot="dropdown-menu-content"],
+body.driver-active [data-slot="tooltip-content"],
+body.driver-active [data-radix-popper-content-wrapper] {
+  z-index: 10002;
 }
 
 .wrap[data-wa-content="locked"] {

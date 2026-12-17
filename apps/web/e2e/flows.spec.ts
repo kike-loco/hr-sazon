@@ -206,6 +206,14 @@ test("without WhatsApp, other routes stay navigable and the setup tour sends the
   await expect(page.locator("#wa-qr")).toBeVisible();
   await expect(page.locator(".desk")).toHaveAttribute("data-wa-board-locked", "true");
   await expect(page.locator('[data-action="invite"]')).toBeVisible();
+  const sidebar = page.locator('[data-slot="sidebar-container"]');
+  await expect(sidebar).toHaveCSS("opacity", "1");
+  await expect(page.locator('[data-nav="jobs"]')).toHaveCSS("opacity", "1");
+  await page.locator('[data-slot="sidebar"] [data-slot="dropdown-menu-trigger"]').click();
+  const signOut = page.getByRole("menuitem", { name: /Salir|Sign out/ });
+  await expect(signOut).toBeVisible();
+  await expect(signOut).toHaveCSS("pointer-events", "auto");
+  await page.keyboard.press("Escape");
   await page.locator('[data-nav="jobs"]').click();
   await expect(page).toHaveURL(/\/jobs/);
   await expect(page.locator("#contenido")).toHaveAttribute("data-wa-content", "locked");
