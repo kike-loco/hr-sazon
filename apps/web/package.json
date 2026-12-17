@@ -6,7 +6,7 @@
     "dev": "next dev -p 3010",
     "build": "next build",
     "start": "next start -p 3010",
-    "test:contracts": "node --experimental-strip-types --test test/api-contract.test.ts test/jobs.test.ts test/graph-access.test.ts test/bridge.test.ts test/audio-confirm.test.ts lib/cv-validate.test.ts lib/cv-storage.test.ts lib/auto-mode.test.ts"
+    "test:contracts": "node --experimental-strip-types --test test/api-contract.test.ts test/jobs.test.ts test/graph-access.test.ts test/bridge.test.ts test/audio-confirm.test.ts test/calendar.test.ts lib/cv-validate.test.ts lib/cv-storage.test.ts lib/auto-mode.test.ts"
   },
   "dependencies": {
     "@dicebear/core": "^9.4.2",

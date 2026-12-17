@@ -89,9 +89,10 @@ async function readAll(): Promise<GoogleCred[]> {
       accessToken: row["GoogleCred.accessToken"]!,
       storedAt: Number(row["GoogleCred.storedAt"] ?? Date.now()),
     }));
-  // Mirror to file as durable fallback for single-node deploys.
+  // Keep the file fallback when Dgraph is empty so a wipe/query miss cannot erase a fresh token.
+  if (!rows.length) return readFileBoard();
   writeFileBoard(rows);
-  return rows.length ? rows : readFileBoard();
+  return rows;
 }
 
 export async function saveGoogleCred(cred: GoogleCred): Promise<void> {

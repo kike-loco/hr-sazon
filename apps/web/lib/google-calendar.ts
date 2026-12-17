@@ -1,4 +1,9 @@
 import { deleteGoogleCred, getGoogleCred, type GoogleCred } from "@/lib/google-cred-store";
+import {
+  googleCalendarFailure,
+  isGoogleCredFresh,
+  shouldClearGoogleCred,
+} from "@/lib/google-calendar-status";
 
 export type InterviewEventInput = {
   recruiterId: string;
@@ -36,7 +41,7 @@ async function resolveToken(
 ): Promise<{ token: string; cred?: GoogleCred } | null> {
   if (accessToken?.trim()) return { token: accessToken.trim() };
   const cred = await getGoogleCred(recruiterId);
-  if (!cred?.accessToken) return null;
+  if (!cred?.accessToken || !isGoogleCredFresh(cred.storedAt)) return null;
   return { token: cred.accessToken, cred };
 }
 
@@ -84,8 +89,17 @@ export async function createInterviewEvent(
   );
 
   if (response.status === 401 || response.status === 403) {
-    await deleteGoogleCred(input.recruiterId).catch(() => undefined);
-    return { ok: false, error: "auth" };
+    const text = await response.text().catch(() => "");
+    const failure = googleCalendarFailure(response.status, text);
+    if (shouldClearGoogleCred(failure.kind)) {
+      await deleteGoogleCred(input.recruiterId).catch(() => undefined);
+    }
+    console.error(JSON.stringify({
+      type: "gcal.create_denied",
+      status: response.status,
+      reason: failure.reason,
+    }));
+    return { ok: false, error: failure.kind };
   }
   if (!response.ok) {
     const text = await response.text().catch(() => "");
@@ -121,8 +135,17 @@ export async function listUpcomingEvents(input: {
     { headers: { authorization: `Bearer ${resolved.token}` } },
   );
   if (response.status === 401 || response.status === 403) {
-    await deleteGoogleCred(input.recruiterId).catch(() => undefined);
-    return { ok: false, error: "auth" };
+    const text = await response.text().catch(() => "");
+    const failure = googleCalendarFailure(response.status, text);
+    if (shouldClearGoogleCred(failure.kind)) {
+      await deleteGoogleCred(input.recruiterId).catch(() => undefined);
+    }
+    console.error(JSON.stringify({
+      type: "gcal.upcoming_denied",
+      status: response.status,
+      reason: failure.reason,
+    }));
+    return { ok: false, error: failure.kind };
   }
   if (!response.ok) return { ok: false, error: "api" };
 

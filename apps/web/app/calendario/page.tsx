@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { trackEvent } from "@/lib/logrocket-client";
+import { googleSignIn } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 import { Stage } from "@/components/stage";
 
@@ -39,6 +39,7 @@ export default function CalendarioPage() {
   const [phase, setPhase] = useState<Phase>("loading");
   const [email, setEmail] = useState("");
   const [events, setEvents] = useState<UpcomingEvent[]>([]);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     trackEvent("calendar_view_opened");
@@ -77,7 +78,26 @@ export default function CalendarioPage() {
     return () => {
       stop = true;
     };
-  }, []);
+  }, [reloadKey]);
+
+  async function reconnectCalendar() {
+    setPhase("loading");
+    try {
+      const { idToken, googleAccessToken } = await googleSignIn();
+      if (!googleAccessToken) throw new Error("calendar");
+      const response = await fetch("/api/session", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ idToken, googleAccessToken }),
+      });
+      if (!response.ok) throw new Error("auth");
+      const body = (await response.json()) as { calendar?: boolean };
+      if (!body.calendar) throw new Error("calendar");
+      setReloadKey((value) => value + 1);
+    } catch {
+      setPhase("auth");
+    }
+  }
 
   return (
     <div className="calendar-page" data-page="calendario">
@@ -95,8 +115,8 @@ export default function CalendarioPage() {
       <Stage show={phase === "auth"}>
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-6" role="alert">
           <p className="mb-4 text-sm text-zinc-800 dark:text-zinc-200">{t("reconnect")}</p>
-          <Button asChild variant="outline">
-            <Link href="/login">{t("signInAgain")}</Link>
+          <Button type="button" variant="outline" onClick={() => void reconnectCalendar()}>
+            {t("signInAgain")}
           </Button>
         </div>
       </Stage>

@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { readSession, sessionFor, signSession } from "@/lib/auth";
-import { deleteGoogleCred, saveGoogleCred } from "@/lib/google-cred-store";
+import { deleteGoogleCred, getGoogleCred, saveGoogleCred } from "@/lib/google-cred-store";
+import { isGoogleCredFresh } from "@/lib/google-calendar-status";
 import { sessionFromIdToken } from "@/lib/google";
 
 const GCAL_COOKIE = "hr_gcal";
@@ -39,7 +40,9 @@ export async function GET() {
   const jar = await cookies();
   const session = await readSession(jar.get("hr_session")?.value);
   if (!session) return NextResponse.json({ error: "auth" }, { status: 401 });
-  const hasCalendar = Boolean(jar.get(GCAL_COOKIE)?.value);
+  const cookieToken = jar.get(GCAL_COOKIE)?.value?.trim() ?? "";
+  const stored = cookieToken ? undefined : await getGoogleCred(session.uid);
+  const hasCalendar = Boolean(cookieToken) || Boolean(stored?.accessToken && isGoogleCredFresh(stored.storedAt));
   return NextResponse.json({
     uid: session.uid,
     email: session.email,
