@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAtomValue } from "jotai";
 import { useTranslations } from "next-intl";
 import { sileo } from "sileo";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ import {
   type JobStatus,
   type ScreeningFieldId,
 } from "@/lib/jobs";
+import { jobsListAtom } from "@/lib/jobs-atoms";
 
 const OPTIONAL_FIELDS = SCREENING_FIELD_IDS.filter(
   (id) => !(LOCKED_REQUIRED_FIELDS as readonly string[]).includes(id),
@@ -83,6 +85,7 @@ function jdLabel(url: string) {
 export function JobsManager() {
   const t = useTranslations("jobs");
   const [jobs, setJobs] = useState<Job[]>([]);
+  const subscribedJobs = useAtomValue(jobsListAtom);
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -111,6 +114,13 @@ export function JobsManager() {
   useEffect(() => {
     void loadJobs();
   }, [loadJobs]);
+
+  useEffect(() => {
+    if (subscribedJobs.length > 0) {
+      setJobs(subscribedJobs);
+      setPhase("ready");
+    }
+  }, [subscribedJobs]);
 
   function clearFormFeedback() {
     setNotice("");
@@ -246,10 +256,11 @@ export function JobsManager() {
   function setField<K extends keyof typeof emptyForm>(key: K, value: (typeof emptyForm)[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
     if (key === "title" || key === "jdUrl" || key === "contact") {
+      const field = key as JobFormField;
       setFieldErrors((prev) => {
-        if (!prev[key]) return prev;
+        if (!prev[field]) return prev;
         const next = { ...prev };
-        delete next[key];
+        delete next[field];
         return next;
       });
     }

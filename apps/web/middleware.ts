@@ -18,7 +18,10 @@ export async function middleware(request: NextRequest) {
   }
   const session = await readSession(request.cookies.get("hr_session")?.value);
   if (session) return NextResponse.next();
-  if (path.startsWith("/api/")) return NextResponse.json({ error: "auth" }, { status: 401 });
+  // /graphql is rewritten to /api/graphql — keep JSON 401 (not HTML login redirect).
+  if (path.startsWith("/api/") || path === "/graphql" || path.startsWith("/graphql/")) {
+    return NextResponse.json({ error: "auth" }, { status: 401 });
+  }
   return NextResponse.redirect(new URL("/login", request.url));
 }
 

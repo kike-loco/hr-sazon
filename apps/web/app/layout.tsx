@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { Outfit } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
+import { JobsGraphqlProvider } from "@/components/jobs-graphql-provider";
 import { LogRocketProvider } from "@/components/logrocket-provider";
+import { LocalDummyModal } from "@/components/local-dummy-modal";
 import { Shell } from "@/components/shell";
 import { SileoToaster } from "@/components/sileo-toaster";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -22,6 +24,10 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: t("title"),
     description: t("description"),
+    icons: {
+      icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
+      apple: [{ url: "/icon.svg" }],
+    },
   };
 }
 
@@ -38,7 +44,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <ThemeSync />
               <SileoToaster />
               <TooltipProvider>
-                <Shell>{children}</Shell>
+                <JobsGraphqlProvider>
+                  <Shell>{children}</Shell>
+                  <LocalDummyModal />
+                </JobsGraphqlProvider>
               </TooltipProvider>
             </LogRocketProvider>
           </ThemeProvider>

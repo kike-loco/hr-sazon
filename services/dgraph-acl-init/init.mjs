@@ -9,10 +9,44 @@ Candidate.id: string @index(exact) .
 Candidate.token: string @index(exact) .
 Candidate.status: string @index(exact) .
 Candidate.payload: string .
+Job.id: string @index(exact) .
+Job.title: string .
+Job.jdUrl: string .
+Job.contact: string .
+Job.location: string .
+Job.employmentType: string .
+Job.notes: string .
+Job.status: string @index(exact) .
+Job.requiredFields: [string] .
+Job.updatedAt: datetime .
 GoogleCred.recruiterId: string @index(exact) .
 GoogleCred.email: string .
 GoogleCred.accessToken: string .
 GoogleCred.storedAt: int .
+GoogleCred.calendarId: string .
+`.trim();
+
+const gqlSchema = `
+# DateTime is a Dgraph built-in scalar on Alpha.
+type Job @withSubscription {
+  id: String! @id
+  title: String!
+  jdUrl: String!
+  contact: String!
+  location: String
+  employmentType: String
+  notes: String
+  status: String! @search(by: [hash])
+  requiredFields: [String!]
+  updatedAt: DateTime!
+}
+
+type Candidate @withSubscription {
+  id: String! @id
+  token: String! @search(by: [hash])
+  status: String! @search(by: [hash])
+  payload: String
+}
 `.trim();
 
 /** Dgraph ACL: READ=4, WRITE=2, MODIFY=1 → full=7 */
@@ -23,10 +57,21 @@ const predicates = [
   "Candidate.token",
   "Candidate.status",
   "Candidate.payload",
+  "Job.id",
+  "Job.title",
+  "Job.jdUrl",
+  "Job.contact",
+  "Job.location",
+  "Job.employmentType",
+  "Job.notes",
+  "Job.status",
+  "Job.requiredFields",
+  "Job.updatedAt",
   "GoogleCred.recruiterId",
   "GoogleCred.email",
   "GoogleCred.accessToken",
   "GoogleCred.storedAt",
+  "GoogleCred.calendarId",
   "dgraph.type",
 ];
 
@@ -200,8 +245,27 @@ async function main() {
     await ensureUser(token, account.user, account.password, account.group);
   }
 
+  await updateGqlSchema(token);
   await verifyLogins();
   console.log("acl-init done");
+}
+
+async function updateGqlSchema(token) {
+  const escaped = JSON.stringify(gqlSchema);
+  try {
+    await admin(
+      token,
+      `mutation {
+        updateGQLSchema(input: { set: { schema: ${escaped} } }) {
+          gqlSchema { schema generatedSchema }
+        }
+      }`,
+    );
+    console.log("graphql schema applied");
+  } catch (error) {
+    console.error("graphql schema failed", String(error?.message ?? error).slice(0, 240));
+    throw error;
+  }
 }
 
 main().catch((error) => {

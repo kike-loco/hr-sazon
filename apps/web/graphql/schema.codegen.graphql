@@ -1,0 +1,74 @@
+# Codegen-only schema. Dgraph Alpha generates these roots from type defs at runtime.
+scalar DateTime
+directive @withSubscription on OBJECT
+directive @id on FIELD_DEFINITION
+directive @search(by: [String!]) on FIELD_DEFINITION
+
+type Job @withSubscription {
+  id: String! @id
+  title: String!
+  jdUrl: String!
+  contact: String!
+  location: String
+  employmentType: String
+  notes: String
+  status: String! @search(by: [hash])
+  requiredFields: [String!]
+  updatedAt: DateTime!
+}
+
+type Candidate @withSubscription {
+  id: String! @id
+  token: String! @search(by: [hash])
+  status: String! @search(by: [hash])
+  payload: String
+}
+
+input StringHashFilter {
+  eq: String
+}
+
+input JobFilter {
+  id: StringHashFilter
+}
+
+input CandidateFilter {
+  id: StringHashFilter
+}
+
+input JobPatch {
+  title: String
+  jdUrl: String
+  contact: String
+  location: String
+  employmentType: String
+  notes: String
+  status: String
+  requiredFields: [String!]
+  updatedAt: DateTime
+}
+
+input UpdateJobInput {
+  filter: JobFilter!
+  set: JobPatch
+}
+
+type UpdateJobPayload {
+  job: [Job]
+}
+
+type Query {
+  queryJob: [Job]
+  getJob(id: String!): Job
+  getCandidate(id: String!): Candidate
+}
+
+type Mutation {
+  updateJob(input: UpdateJobInput!): UpdateJobPayload
+}
+
+type Subscription {
+  queryJob: [Job]
+  getJob(id: String!): Job
+  getCandidate(id: String!): Candidate
+}

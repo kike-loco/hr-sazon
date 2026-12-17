@@ -1,0 +1,8 @@
+query SubscribeCandidate($id: String!) {
+  getCandidate(id: $id) {
+    id
+    token
+    status
+    payload
+  }
+}

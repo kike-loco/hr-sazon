@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "graphql/**/*.ts",
+    "graphql/**/*.tsx",
+    "lib/jobs-atoms.ts",
+    "lib/graphql-client.ts"
+  ],
+  "exclude": ["node_modules"]
+}

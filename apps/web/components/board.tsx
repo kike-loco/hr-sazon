@@ -16,17 +16,21 @@ import {
   isSalaryCurrency,
   LOCKED_REQUIRED_FIELDS,
   normalizeRequiredFields,
-  normalizeRequiredProfileFields,
-  PROFILE_REQUIREABLE_FIELDS,
   SCREENING_FIELD_IDS,
   type ScreeningFieldId,
   type Candidate,
   type GenderOption,
-  type ProfileRequireableField,
   type SalaryCurrency,
   type Status,
 } from "@sazon/screening";
+import { useAtomValue, useSetAtom } from "jotai";
 import { effectiveRequiredFields } from "@/lib/job-requirements";
+import {
+  activeCandidateIdAtom,
+  activeJobAtom,
+  activeJobIdAtom,
+  jobsListAtom,
+} from "@/lib/jobs-atoms";
 import { trackEvent } from "@/lib/logrocket-client";
 import { SALARY_CURRENCY_OPTIONS } from "@/lib/salary-currency";
 
@@ -159,6 +163,10 @@ function FichaBody({
   jobFieldLocked,
   jobFieldRequired,
   jobFieldOptional,
+  jobFieldsEdit,
+  jobFieldsSave,
+  jobFieldsCancel,
+  jobFieldsTitle,
   firstNameLabel,
   lastNameLabel,
   pronounsLabel,
@@ -169,7 +177,6 @@ function FichaBody({
   salaryLabel,
   salaryPlaceholder,
   currencyLabel,
-  requiredLabel,
   notesLabel,
   notesPlaceholder,
   jobBusy,
@@ -203,6 +210,10 @@ function FichaBody({
   jobFieldLocked: string;
   jobFieldRequired: string;
   jobFieldOptional: string;
+  jobFieldsEdit: string;
+  jobFieldsSave: string;
+  jobFieldsCancel: string;
+  jobFieldsTitle: string;
   firstNameLabel: string;
   lastNameLabel: string;
   pronounsLabel: string;
@@ -213,14 +224,13 @@ function FichaBody({
   salaryLabel: string;
   salaryPlaceholder: string;
   currencyLabel: string;
-  requiredLabel: string;
   notesLabel: string;
   notesPlaceholder: string;
   jobBusy: boolean;
   profileBusy: boolean;
   cvBusy: boolean;
   onAssignJob: (jobId: string) => void;
-  onSaveJobFields: (fields: ScreeningFieldId[]) => void;
+  onSaveJobFields: (fields: ScreeningFieldId[]) => Promise<boolean>;
   onSaveProfile: (fields: {
     firstName: string;
     lastName: string;
@@ -229,7 +239,6 @@ function FichaBody({
     notes: string;
     salaryExpectation: string;
     salaryCurrency: SalaryCurrency;
-    requiredProfileFields: ProfileRequireableField[];
   }) => void;
   onUploadCv: (file: File) => void;
 }) {
@@ -261,13 +270,13 @@ function FichaBody({
   const [currency, setCurrency] = useState<SalaryCurrency>(
     isSalaryCurrency(detail.profile.salaryCurrency) ? detail.profile.salaryCurrency : "USD",
   );
-  const [requiredFields, setRequiredFields] = useState<ProfileRequireableField[]>(
-    normalizeRequiredProfileFields(detail.requiredProfileFields),
-  );
   const linkedJob = jobs.find((job) => job.id === detail.jobId);
   const [jobRequiredFields, setJobRequiredFields] = useState<ScreeningFieldId[]>(
     effectiveRequiredFields(detail.requiredFields, linkedJob?.requiredFields),
   );
+  const [jobFieldsOpen, setJobFieldsOpen] = useState(false);
+  const [jobFieldsDraft, setJobFieldsDraft] = useState<ScreeningFieldId[]>(jobRequiredFields);
+  const [jobFieldsSaving, setJobFieldsSaving] = useState(false);
 
   useEffect(() => {
     const nextParts = (() => {
@@ -295,29 +304,37 @@ function FichaBody({
     setCurrency(
       isSalaryCurrency(detail.profile.salaryCurrency) ? detail.profile.salaryCurrency : "USD",
     );
-    setRequiredFields(normalizeRequiredProfileFields(detail.requiredProfileFields));
     const job = jobs.find((item) => item.id === detail.jobId);
-    setJobRequiredFields(effectiveRequiredFields(detail.requiredFields, job?.requiredFields));
-  }, [detail.id, detail.jobId, detail.profile, detail.requiredFields, detail.requiredProfileFields, jobs]);
+    const nextRequired = effectiveRequiredFields(detail.requiredFields, job?.requiredFields);
+    setJobRequiredFields(nextRequired);
+    setJobFieldsDraft(nextRequired);
+  }, [detail.id, detail.jobId, detail.profile, detail.requiredFields, jobs]);
 
-  function toggleJobRequired(field: ScreeningFieldId, checked: boolean) {
+  function toggleJobDraft(field: ScreeningFieldId, checked: boolean) {
     if ((LOCKED_REQUIRED_FIELDS as readonly string[]).includes(field)) return;
-    const next = normalizeRequiredFields(
-      checked
-        ? [...jobRequiredFields, field]
-        : jobRequiredFields.filter((id) => id !== field),
+    setJobFieldsDraft((current) =>
+      normalizeRequiredFields(
+        checked ? [...current, field] : current.filter((id) => id !== field),
+      ),
     );
-    setJobRequiredFields(next);
-    onSaveJobFields(next);
   }
 
-  function toggleRequired(field: ProfileRequireableField, checked: boolean) {
-    setRequiredFields((current) => {
-      const set = new Set(current);
-      if (checked) set.add(field);
-      else set.delete(field);
-      return PROFILE_REQUIREABLE_FIELDS.filter((id) => set.has(id));
-    });
+  function openJobFields() {
+    setJobFieldsDraft(jobRequiredFields);
+    setJobFieldsOpen(true);
+  }
+
+  async function submitJobFields() {
+    setJobFieldsSaving(true);
+    try {
+      const ok = await onSaveJobFields(jobFieldsDraft);
+      if (ok) {
+        setJobRequiredFields(jobFieldsDraft);
+        setJobFieldsOpen(false);
+      }
+    } finally {
+      setJobFieldsSaving(false);
+    }
   }
 
   function onSubmitProfile(event: FormEvent<HTMLFormElement>) {
@@ -330,7 +347,6 @@ function FichaBody({
       notes,
       salaryExpectation: salary,
       salaryCurrency: currency,
-      requiredProfileFields: requiredFields,
     });
   }
 
@@ -419,20 +435,8 @@ function FichaBody({
           </label>
         </div>
         <div className="ficha-name-row">
-          <div className="settings-field">
-            <div className="ficha-field-label-row">
-              <span>{pronounsLabel}</span>
-              <label className="ficha-required-toggle">
-                <input
-                  type="checkbox"
-                  data-field="ficha-required-pronouns"
-                  checked={requiredFields.includes("pronouns")}
-                  disabled={profileBusy}
-                  onChange={(event) => toggleRequired("pronouns", event.target.checked)}
-                />
-                <span>{requiredLabel}</span>
-              </label>
-            </div>
+          <label className="settings-field">
+            <span>{pronounsLabel}</span>
             <Input
               name="pronouns"
               list="ficha-pronoun-suggestions"
@@ -449,21 +453,9 @@ function FichaBody({
                 <option key={item} value={item} />
               ))}
             </datalist>
-          </div>
-          <div className="settings-field">
-            <div className="ficha-field-label-row">
-              <span>{genderLabel}</span>
-              <label className="ficha-required-toggle">
-                <input
-                  type="checkbox"
-                  data-field="ficha-required-gender"
-                  checked={requiredFields.includes("gender")}
-                  disabled={profileBusy}
-                  onChange={(event) => toggleRequired("gender", event.target.checked)}
-                />
-                <span>{requiredLabel}</span>
-              </label>
-            </div>
+          </label>
+          <label className="settings-field">
+            <span>{genderLabel}</span>
             <select
               name="gender"
               data-field="ficha-gender"
@@ -478,23 +470,11 @@ function FichaBody({
                 </option>
               ))}
             </select>
-          </div>
+          </label>
         </div>
         <div className="ficha-salary-row">
-          <div className="settings-field ficha-salary-amount">
-            <div className="ficha-field-label-row">
-              <span>{salaryLabel}</span>
-              <label className="ficha-required-toggle">
-                <input
-                  type="checkbox"
-                  data-field="ficha-required-salary"
-                  checked={requiredFields.includes("salaryExpectation")}
-                  disabled={profileBusy}
-                  onChange={(event) => toggleRequired("salaryExpectation", event.target.checked)}
-                />
-                <span>{requiredLabel}</span>
-              </label>
-            </div>
+          <label className="settings-field ficha-salary-amount">
+            <span>{salaryLabel}</span>
             <Input
               name="salaryExpectation"
               type="number"
@@ -507,21 +487,9 @@ function FichaBody({
               disabled={profileBusy}
               onChange={(event) => setSalary(event.target.value)}
             />
-          </div>
-          <div className="settings-field ficha-salary-currency">
-            <div className="ficha-field-label-row">
-              <span>{currencyLabel}</span>
-              <label className="ficha-required-toggle">
-                <input
-                  type="checkbox"
-                  data-field="ficha-required-currency"
-                  checked={requiredFields.includes("salaryCurrency")}
-                  disabled={profileBusy}
-                  onChange={(event) => toggleRequired("salaryCurrency", event.target.checked)}
-                />
-                <span>{requiredLabel}</span>
-              </label>
-            </div>
+          </label>
+          <label className="settings-field ficha-salary-currency">
+            <span>{currencyLabel}</span>
             <select
               name="salaryCurrency"
               data-field="ficha-currency"
@@ -538,7 +506,7 @@ function FichaBody({
                 </option>
               ))}
             </select>
-          </div>
+          </label>
         </div>
         <label className="settings-field">
           <span>{notesLabel}</span>
@@ -556,25 +524,45 @@ function FichaBody({
       </form>
       <div className="settings-field ficha-job">
         <span>{jobLabel}</span>
-        <JobCombobox
-          jobs={jobs}
-          value={detail.jobId ?? ""}
-          disabled={jobBusy}
-          noneLabel={jobNone}
-          searchPlaceholder={jobSearch}
-          emptyLabel={jobEmpty}
-          unavailableHint={jobUnavailable}
-          data-field="candidate-job"
-          onChange={onAssignJob}
-        />
-        {detail.jobId ? (
+        <div className="ficha-job-picker-row">
+          <JobCombobox
+            jobs={jobs}
+            value={detail.jobId ?? ""}
+            disabled={jobBusy}
+            noneLabel={jobNone}
+            searchPlaceholder={jobSearch}
+            emptyLabel={jobEmpty}
+            unavailableHint={jobUnavailable}
+            data-field="candidate-job"
+            onChange={onAssignJob}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            data-action="edit-job-requireds"
+            disabled={!detail.jobId || jobBusy}
+            onClick={openJobFields}
+          >
+            {jobFieldsEdit}
+          </Button>
+        </div>
+      </div>
+      <Dialog open={jobFieldsOpen} onOpenChange={(open) => { if (!jobFieldsSaving) setJobFieldsOpen(open); }}>
+        <DialogContent
+          className="dialog dialog-job-fields sm:max-w-lg"
+          data-dialog="job-required-fields"
+          aria-describedby={undefined}
+        >
+          <DialogHeader>
+            <DialogTitle>{jobFieldsTitle}</DialogTitle>
+            <DialogDescription>{jobFieldsHint}</DialogDescription>
+          </DialogHeader>
           <div className="ficha-job-fields" data-field="candidate-job-fields">
             <p className="ficha-job-fields-label">{jobFieldsLabel}</p>
-            <p className="lede">{jobFieldsHint}</p>
             <div className="jobs-required-grid">
               {SCREENING_FIELD_IDS.map((field) => {
                 const locked = (LOCKED_REQUIRED_FIELDS as readonly string[]).includes(field);
-                const checked = jobRequiredFields.includes(field);
+                const checked = jobFieldsDraft.includes(field);
                 return (
                   <label
                     key={field}
@@ -585,9 +573,9 @@ function FichaBody({
                     <input
                       type="checkbox"
                       checked={checked}
-                      disabled={locked || jobBusy}
+                      disabled={locked || jobFieldsSaving}
                       data-required-field={field}
-                      onChange={(event) => toggleJobRequired(field, event.target.checked)}
+                      onChange={(event) => toggleJobDraft(field, event.target.checked)}
                     />
                     <span>{jobFieldLabel(field)}</span>
                     <em>{locked ? jobFieldLocked : checked ? jobFieldRequired : jobFieldOptional}</em>
@@ -596,8 +584,27 @@ function FichaBody({
               })}
             </div>
           </div>
-        ) : null}
-      </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              data-action="cancel-job-requireds"
+              disabled={jobFieldsSaving}
+              onClick={() => setJobFieldsOpen(false)}
+            >
+              {jobFieldsCancel}
+            </Button>
+            <Button
+              type="button"
+              data-action="save-job-requireds"
+              disabled={jobFieldsSaving || !detail.jobId}
+              onClick={() => void submitJobFields()}
+            >
+              {jobFieldsSave}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <section className="ficha-cv settings-field" aria-label={cvLabel}>
         <span>{cvLabel}</span>
         {cvUrl ? (
@@ -673,6 +680,10 @@ export function Board() {
   const [loadingNote, setLoadingNote] = useState("");
   const [waReady, setWaReady] = useState<boolean | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const subscribedJobs = useAtomValue(jobsListAtom);
+  const activeJob = useAtomValue(activeJobAtom);
+  const setActiveJobId = useSetAtom(activeJobIdAtom);
+  const setActiveCandidateId = useSetAtom(activeCandidateIdAtom);
   const [jobBusy, setJobBusy] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const [cvBusy, setCvBusy] = useState(false);
@@ -700,6 +711,30 @@ export function Board() {
       /* keep prior list */
     }
   }, []);
+
+  useEffect(() => {
+    if (subscribedJobs.length > 0) setJobs(subscribedJobs);
+  }, [subscribedJobs]);
+
+  useEffect(() => {
+    if (!activeJob) return;
+    setJobs((items) => {
+      const index = items.findIndex((job) => job.id === activeJob.id);
+      if (index < 0) return [...items, activeJob];
+      if (items[index] === activeJob) return items;
+      const next = items.slice();
+      next[index] = activeJob;
+      return next;
+    });
+  }, [activeJob]);
+
+  useEffect(() => {
+    setActiveJobId(detail?.jobId ?? null);
+  }, [detail?.jobId, setActiveJobId]);
+
+  useEffect(() => {
+    setActiveCandidateId(detail?.id ?? fichaId);
+  }, [detail?.id, fichaId, setActiveCandidateId]);
 
   async function load() {
     try {
@@ -915,25 +950,34 @@ export function Board() {
     }
   }
 
-  async function saveJobFields(candidateId: string, requiredFields: ScreeningFieldId[]) {
+  async function saveJobFields(candidateId: string, requiredFields: ScreeningFieldId[]): Promise<boolean> {
+    const candidate =
+      detail?.id === candidateId
+        ? detail
+        : candidates.find((item) => item.id === candidateId);
+    const jobId = candidate?.jobId;
+    if (!jobId) {
+      sileo.error({ title: t("ficha.jobFieldsSaveError") });
+      return false;
+    }
     setJobBusy(true);
     try {
-      const response = await fetch(`/api/candidates/${candidateId}`, {
+      const response = await fetch(`/api/jobs/${jobId}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ requiredFields }),
       });
       if (!response.ok) {
         sileo.error({ title: t("ficha.jobFieldsSaveError") });
-        return;
+        return false;
       }
-      const body = (await response.json()) as { candidate: Candidate };
-      setDetail(body.candidate);
-      setCandidates((items) =>
-        items.map((item) => (item.id === candidateId ? body.candidate : item)),
-      );
+      const body = (await response.json()) as { job: Job };
+      setJobs((items) => items.map((job) => (job.id === jobId ? body.job : job)));
+      sileo.success({ title: t("ficha.jobFieldsSaved") });
+      return true;
     } catch {
       sileo.error({ title: t("ficha.jobFieldsSaveError") });
+      return false;
     } finally {
       setJobBusy(false);
     }
@@ -949,7 +993,6 @@ export function Board() {
       notes: string;
       salaryExpectation: string;
       salaryCurrency: SalaryCurrency;
-      requiredProfileFields: ProfileRequireableField[];
     },
   ) {
     setProfileBusy(true);
@@ -965,7 +1008,6 @@ export function Board() {
           notes: fields.notes,
           salaryExpectation: fields.salaryExpectation.trim() === "" ? null : fields.salaryExpectation,
           salaryCurrency: fields.salaryCurrency,
-          requiredProfileFields: fields.requiredProfileFields,
         }),
       });
       if (!response.ok) {
@@ -978,6 +1020,7 @@ export function Board() {
         items.map((item) => (item.id === candidateId ? body.candidate : item)),
       );
       sileo.success({ title: t("ficha.profileSaved") });
+      closeFicha();
       if (body.candidate.autoMode) void load();
     } catch {
       sileo.error({ title: t("ficha.profileSaveError") });
@@ -1354,6 +1397,10 @@ export function Board() {
                     jobFieldLocked={t("jobs.requiredLocked")}
                     jobFieldRequired={t("jobs.requiredOn")}
                     jobFieldOptional={t("jobs.optional")}
+                    jobFieldsEdit={t("ficha.jobFieldsEdit")}
+                    jobFieldsSave={t("ficha.jobFieldsSave")}
+                    jobFieldsCancel={t("common.cancel")}
+                    jobFieldsTitle={t("ficha.jobFieldsTitle")}
                     firstNameLabel={t("ficha.firstName")}
                     lastNameLabel={t("ficha.lastName")}
                     pronounsLabel={t("ficha.pronouns")}
@@ -1364,14 +1411,13 @@ export function Board() {
                     salaryLabel={t("ficha.salary")}
                     salaryPlaceholder={t("ficha.salaryPlaceholder")}
                     currencyLabel={t("ficha.currency")}
-                    requiredLabel={t("ficha.required")}
                     notesLabel={t("ficha.notes")}
                     notesPlaceholder={t("ficha.notesPlaceholder")}
                     jobBusy={jobBusy}
                     profileBusy={profileBusy}
                     cvBusy={cvBusy}
                     onAssignJob={(jobId) => void assignJob(detail.id, jobId)}
-                    onSaveJobFields={(fields) => void saveJobFields(detail.id, fields)}
+                    onSaveJobFields={(fields) => saveJobFields(detail.id, fields)}
                     onSaveProfile={(fields) => void saveFichaProfile(detail.id, fields)}
                     onUploadCv={(file) => void uploadFichaCv(detail.id, file)}
                   />

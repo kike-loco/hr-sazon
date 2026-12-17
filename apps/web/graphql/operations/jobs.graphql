@@ -1,0 +1,76 @@
+query QueryJobs {
+  queryJob {
+    id
+    title
+    jdUrl
+    contact
+    location
+    employmentType
+    notes
+    status
+    requiredFields
+    updatedAt
+  }
+}
+
+query GetJob($id: String!) {
+  getJob(id: $id) {
+    id
+    title
+    jdUrl
+    contact
+    location
+    employmentType
+    notes
+    status
+    requiredFields
+    updatedAt
+  }
+}
+
+# Atom-driven "subscription": same selection set as QueryJobs / GetJob.
+# The subscribe route streams these queries while the atom is active.
+query SubscribeJobs {
+  queryJob {
+    id
+    title
+    jdUrl
+    contact
+    location
+    employmentType
+    notes
+    status
+    requiredFields
+    updatedAt
+  }
+}
+
+query SubscribeJob($id: String!) {
+  getJob(id: $id) {
+    id
+    title
+    jdUrl
+    contact
+    location
+    employmentType
+    notes
+    status
+    requiredFields
+    updatedAt
+  }
+}
+
+mutation UpdateJobRequiredFields($id: String!, $requiredFields: [String!], $updatedAt: DateTime!) {
+  updateJob(
+    input: {
+      filter: { id: { eq: $id } }
+      set: { requiredFields: $requiredFields, updatedAt: $updatedAt }
+    }
+  ) {
+    job {
+      id
+      requiredFields
+      updatedAt
+    }
+  }
+}

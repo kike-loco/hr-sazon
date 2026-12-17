@@ -1,26 +1,27 @@
-# Stored as Dgraph predicates. The payload is the candidate document.
-# Candidate.id: string @index(exact) .
-# Candidate.token: string @index(exact) .
-# Candidate.status: string @index(exact) .
-# Candidate.client: string @index(exact) .
-# Candidate.payload: string .
+# GraphQL schema for HR Sazón (Dgraph Alpha /graphql).
+# Jobs are first-class nodes; candidates keep a JSON payload bridge.
 
-type Client {
-  slug: String! @id
-  name: String!
-  locations: [Location]
+scalar DateTime
+directive @withSubscription on OBJECT
+directive @id on FIELD_DEFINITION
+directive @search(by: [String!]) on FIELD_DEFINITION
+
+type Job @withSubscription {
+  id: String! @id
+  title: String!
+  jdUrl: String!
+  contact: String!
+  location: String
+  employmentType: String
+  notes: String
+  status: String! @search(by: [hash])
+  requiredFields: [String!]
+  updatedAt: DateTime!
 }
 
-type Location {
-  city: String!
-  country: String!
-  sites: Int!
-}
-
-type Candidate {
+type Candidate @withSubscription {
   id: String! @id
   token: String! @search(by: [hash])
   status: String! @search(by: [hash])
-  client: Client
   payload: String
 }
