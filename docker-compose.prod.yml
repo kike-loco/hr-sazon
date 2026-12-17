@@ -55,6 +55,8 @@ services:
       WHISPER_API_KEY: ${WHISPER_API_KEY:-${FREELLMAPI_UNIFIED_KEY:-${OPENROUTER_API_KEY:-}}}
       WHISPER_LANGUAGE: ${WHISPER_LANGUAGE:-es}
       WHISPER_FORCE_HTTP: "1"
+    volumes:
+      - web_data:/app/apps/web/data
     depends_on: !override
       dgraph-acl-init:
         condition: service_completed_successfully
@@ -110,3 +112,6 @@ services:
     environment:
       PUBLIC_ORIGIN: https://hr-sazon.raggen.ai
       AGENT_URL: http://langgraph:4111
+
+volumes:
+  web_data:
