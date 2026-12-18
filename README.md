@@ -5,19 +5,25 @@
   </picture>
 </p>
 
-# HR-Sazón
+<h1 align="center">HR-Sazón</h1>
 
-Nuria screens delivery-rider candidates for Grupo Sazón.
+<p align="center">
+  <strong>Nuria</strong> filtra candidatos de reparto para Grupo Sazón.<br>
+  <a href="https://hr-sazon.raggen.ai"><code>hr-sazon.raggen.ai</code></a>
+  · login con Google · board · chat · jobs · Graph Studio
+</p>
 
-**Live app:** [https://hr-sazon.raggen.ai](https://hr-sazon.raggen.ai)
+<p align="center">
+  <img alt="local" src="https://img.shields.io/badge/local-WA%20fake%20%2B%20dummy-0ea5e9?style=flat-square">
+  <img alt="prod" src="https://img.shields.io/badge/prod-WA%20real-22c55e?style=flat-square">
+  <img alt="stack" src="https://img.shields.io/badge/stack-Next%20%7C%20Dgraph%20%7C%20LangGraph-8b5cf6?style=flat-square">
+</p>
 
-`/` redirects to `/login`. Recruiters sign in with Google.
+<img src="./assets/readme/login-prod.png" alt="Login" width="100%">
 
-<img src="./assets/readme/login-prod.png" alt="HR-Sazón login with Continue with Google" width="100%">
+---
 
-## Local setup
-
-Need Docker and Docker Compose. Node 22 is only required for host scripts and tests.
+## Arranque local
 
 ```bash
 cp .env.example .env
@@ -26,56 +32,40 @@ docker compose up --build
 node scripts/seed-local.mjs
 ```
 
-Open [http://127.0.0.1:3010/login](http://127.0.0.1:3010/login).
+Abre [http://127.0.0.1:3010/login](http://127.0.0.1:3010/login) → Google en el emulador Auth (`9099`).
 
-Compose starts web, API, LangGraph, WhatsApp bridge, Dgraph, and the Firebase Auth/Storage emulator. `scripts/seed-local.mjs` loads demo jobs, prefills, and candidates. It does not create logins.
+| Puerto | Qué |
+| --- | --- |
+| `3010` | App |
+| `9099` / `9199` | Firebase Auth / Storage |
+| `8088` | Bridge WA (solo si usas sesión real) |
 
-Local Google sign-in uses the Auth emulator account picker on port `9099`. CVs go to Storage on `9199`.
-
-> [!NOTE]
-> Local WhatsApp is emulated. **Simulate completed link** unlocks the board. A live WhatsApp session needs the production Compose files and `NEXT_PUBLIC_ALLOW_WA_SIMULATE=0`.
+---
 
 > [!WARNING]
-> Do not commit `.env` or Firebase service-account JSON. Keys are in `.env.example` and [docs/vercel-env.md](docs/vercel-env.md).
+> **Local ≠ producción.** En local `NEXT_PUBLIC_ALLOW_WA_SIMULATE=1` por defecto:
+>
+> - **WA Web falso** — el vínculo se marca solo; no hace falta escanear QR.
+> - **Panel Dummy** (FAB abajo a la derecha) — candidato, inbound y auto respuestas.
+> - **Toggle Auto** en el chat — el agente responde por el mismo workflow de prod.
+>
+> En **prod** Compose/Vercel fuerza `NEXT_PUBLIC_ALLOW_WA_SIMULATE=0`: sin dummy, sin simulación, WhatsApp real. No copies el `.env` local a Oracle.
 
-## Commands
+---
 
-| Command | What it does |
+## Comandos rápidos
+
+| | |
 | --- | --- |
-| `scripts/docker-pull.sh` | Pull Dgraph and the Node/Python base images |
-| `docker compose up --build` | Start the local stack |
-| `node scripts/seed-local.mjs` | Seed demo data |
-| `npm install` | Install workspace packages |
-| `npm test` | Run screening, agent, and web tests |
-| `npm run dev` | Host Next.js on port 3010 |
+| `docker compose up --build` | Stack local |
+| `npm run dev` | Next en host (con `firebase` arriba) |
+| `npm test` | Tests |
+| `node scripts/seed-local.mjs` | Jobs / prefills / demos |
 
-For UI work, start the emulator with `docker compose up firebase`, then `npm run dev`.
-
-## Stack
-
-| Service | Host port | Role |
-| --- | --- | --- |
-| `web` | `3010` | Next.js UI |
-| `api` | `8020` | FastAPI |
-| `langgraph` | none | Screening turns |
-| `wa` | `8088` | WhatsApp Web session |
-| `firebase` | `9099` / `9199` | Local Auth and Storage |
-| `dgraph` | none | Candidate store |
-
-Hire and discard rules live in `packages/screening`.
-
-## Production
-
-Oracle Compose behind Caddy serves [https://hr-sazon.raggen.ai](https://hr-sazon.raggen.ai). Only port 3010 is published. See [docs/deploy.md](docs/deploy.md).
+Prod (Oracle + Caddy):
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
 ```
 
-## Docs
-
-- [docs/deploy.md](docs/deploy.md) — host and Caddy
-- [docs/vercel-env.md](docs/vercel-env.md) — env keys
-- [docs/acl.md](docs/acl.md) — Auth and Dgraph ACL
-- [docs/proceso.md](docs/proceso.md) — screening flow
-- [docs/inbound-graph.md](docs/inbound-graph.md) — LangGraph turn
+Más detalle: [deploy](docs/deploy.md) · [env](docs/vercel-env.md) · [ACL](docs/acl.md) · [proceso](docs/proceso.md)

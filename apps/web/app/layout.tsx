@@ -5,6 +5,7 @@ import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { JobsGraphqlProvider } from "@/components/jobs-graphql-provider";
 import { LogRocketProvider } from "@/components/logrocket-provider";
 import { LocalDummyModal } from "@/components/local-dummy-modal";
+import { LocalWaBootstrap } from "@/components/local-wa-bootstrap";
 import { Shell } from "@/components/shell";
 import { SileoToaster } from "@/components/sileo-toaster";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -45,6 +46,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <SileoToaster />
               <TooltipProvider>
                 <JobsGraphqlProvider>
+                  <LocalWaBootstrap />
                   <Shell>{children}</Shell>
                   <LocalDummyModal />
                 </JobsGraphqlProvider>

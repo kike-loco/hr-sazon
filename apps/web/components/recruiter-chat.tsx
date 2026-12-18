@@ -501,10 +501,11 @@ export function RecruiterChat({
                 )}
               </h2>
               <div className="side-chat-title-actions">
-                {selected ? (
+                {selected && (linked || WA_SIM_ON) ? (
                   <label
                     className="side-chat-auto"
                     data-control="auto-mode"
+                    data-sim={WA_SIM_ON ? "1" : "0"}
                     title={selected.autoMode ? t("autoOn") : t("autoOff")}
                   >
                     <span className="side-chat-auto-label">{t("auto")}</span>
