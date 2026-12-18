@@ -30,9 +30,12 @@ export function positionFilledNotifyMessage(): string {
   return "la posición ya no está disponible (otro candidato quedó hired). gracias por tu tiempo — si abre otra vacante te aviso";
 }
 
-/** Follow-up posted in-thread (and WA when linked) right when Auto Mode is turned on. */
-export function autoModeEnableFollowUpMessage(): string {
-  return "hola, te escribo para dar seguimiento a tu postulación — ¿sigues interesado/a y tienes un momento para completar unos datos?";
+/**
+ * @deprecated Prefer agent eventKind=kickoff. Kept only as last-resort offline seed
+ * (must still greet + name the role — never cold “seguimiento” without intro).
+ */
+export function autoModeEnableFollowUpMessage(jobTitle = "la vacante"): string {
+  return `hola, soy Nuria de Grupo Sazón. te escribo por ${jobTitle}: es un proceso de recruiting. ¿sigues interesado/a y tienes un momento para unos datos?`;
 }
 
 /** Ask the candidate for every missing recruiter-marked profile field. */

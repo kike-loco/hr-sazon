@@ -37,7 +37,6 @@ import { getGoogleCred } from "./google-cred-store";
 import {
   appendAssistantMessage,
   appendUserMessage,
-  autoModeEnableFollowUpMessage,
   jobChangeNotifyMessage,
   planAutoSilence,
   positionFilledNotifyMessage,
@@ -461,6 +460,26 @@ async function resolveJobRequiredFields(candidate: Candidate): Promise<Job["requ
   return effectiveRequiredFields(candidate.requiredFields, job?.requiredFields);
 }
 
+async function resolveJobContext(candidate: Candidate): Promise<{ title?: string; notes?: string }> {
+  const jobId = candidate.jobId?.trim();
+  if (!jobId) return {};
+  const job = await getJob(jobId);
+  if (!job) return {};
+  return {
+    title: job.title?.trim() || undefined,
+    notes: [job.location, job.employmentType, job.notes].filter(Boolean).join(" · ") || undefined,
+  };
+}
+
+type AgentEventKind =
+  | "turn"
+  | "kickoff"
+  | "status_change"
+  | "job_change"
+  | "silence_nudge"
+  | "required_ask"
+  | "position_filled";
+
 /** If the remote agent missed NL slot pick, apply local pickSlot. */
 function ensureInterviewSlot(before: Candidate, after: Candidate, text: string): Candidate {
   if (after.interviewSlot?.trim()) return after;
@@ -546,12 +565,38 @@ function localAgentTurn(candidate: Candidate, text: string): AgentTurnResult {
 async function throughAgent(
   candidate: Candidate,
   text: string,
-  options?: { channel?: string; skipReply?: boolean },
+  options?: {
+    channel?: string;
+    skipReply?: boolean;
+    eventKind?: AgentEventKind;
+    eventPayload?: string;
+  },
 ): Promise<AgentTurnResult> {
   const url = process.env.MASTRA_URL || process.env.AGENT_URL;
   const jobRequiredFields = await resolveJobRequiredFields(candidate);
+  const jobContext = await resolveJobContext(candidate);
+  const eventKind = options?.eventKind ?? "turn";
   if (!url) {
     if (options?.skipReply) return { candidate };
+    if (eventKind !== "turn") {
+      // Local fallback without agent: still avoid the old cold “seguimiento” line.
+      const title = jobContext.title || "la vacante";
+      const reply =
+        eventKind === "kickoff"
+          ? `hola, soy Nuria de Grupo Sazón. te escribo por ${title}: es un proceso de recruiting. ¿sigues interesado/a y tienes un momento para unos datos?`
+          : eventKind === "status_change"
+            ? statusNotifyMessage((options?.eventPayload || candidate.status) as Candidate["status"])
+            : eventKind === "job_change"
+              ? jobChangeNotifyMessage(options?.eventPayload || jobContext.title)
+              : eventKind === "silence_nudge"
+                ? silenceNudgeText(options?.eventPayload === "2" ? 2 : 1)
+                : eventKind === "required_ask"
+                  ? requiredProfileAskMessage(
+                    (options?.eventPayload || "").split(",").filter(Boolean) as never[],
+                  ) || `para seguir con ${title} me faltan unos datos del perfil`
+                  : positionFilledNotifyMessage();
+      return { candidate, reply };
+    }
     return localAgentTurn(candidate, text);
   }
   try {
@@ -560,11 +605,15 @@ async function throughAgent(
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         candidate,
-        text,
+        text: eventKind === "turn" ? text : "",
         origin: process.env.PUBLIC_ORIGIN,
         channel: options?.channel ?? candidate.channel,
         skipReply: options?.skipReply === true,
         jobRequiredFields,
+        jobTitle: jobContext.title,
+        jobNotes: jobContext.notes,
+        eventKind,
+        eventPayload: options?.eventPayload,
       }),
       signal: AbortSignal.timeout(55_000),
     });
@@ -575,6 +624,13 @@ async function throughAgent(
         candidateId: candidate.id,
       }));
       if (options?.skipReply) return { candidate };
+      if (eventKind !== "turn") {
+        const title = jobContext.title || "la vacante";
+        return {
+          candidate,
+          reply: `hola, soy Nuria de Grupo Sazón. te escribo por ${title}. ¿sigues interesado/a?`,
+        };
+      }
       return localAgentTurn(candidate, text);
     }
     const body = (await response.json()) as AgentTurnResult;
@@ -585,6 +641,13 @@ async function throughAgent(
         candidateId: candidate.id,
         confirmStage: body.confirmStage,
       }));
+      if (eventKind !== "turn") {
+        const title = jobContext.title || "la vacante";
+        return {
+          candidate: body.candidate ?? candidate,
+          reply: `hola, soy Nuria de Grupo Sazón. te escribo por ${title}. ¿sigues interesado/a?`,
+        };
+      }
       return localAgentTurn(candidate, text);
     }
     return {
@@ -600,6 +663,13 @@ async function throughAgent(
       error: error instanceof Error ? error.message : String(error),
     }));
     if (options?.skipReply) return { candidate };
+    if (eventKind !== "turn") {
+      const title = jobContext.title || "la vacante";
+      return {
+        candidate,
+        reply: `hola, soy Nuria de Grupo Sazón. te escribo por ${title}. ¿sigues interesado/a?`,
+      };
+    }
     return localAgentTurn(candidate, text);
   }
 }
@@ -862,7 +932,16 @@ export async function moveCandidate(id: string, status: Status, manualReason?: s
     updatedAt: new Date().toISOString(),
   };
   if (next.autoMode) {
-    next = appendAssistantMessage(next, statusNotifyMessage(status));
+    const turn = await throughAgent(next, "", {
+      channel: next.channel === "whatsapp" ? "whatsapp" : "web",
+      eventKind: "status_change",
+      eventPayload: status,
+    });
+    const body = (turn.reply ?? "").trim() || statusNotifyMessage(status);
+    next = appendAssistantMessage(next, body);
+    if (next.phone?.trim() && next.recruiterId) {
+      await sendWhatsApp(next.phone, body, next.recruiterId).catch(() => false);
+    }
   }
   await save(next);
 
@@ -884,7 +963,12 @@ async function notifyOthersJobFilled(hiredId: string, jobId: string) {
     if (c.jobId !== jobId) continue;
     if (!c.autoMode) continue;
     if (c.status === "hired" || c.status === "rejected") continue;
-    let next = appendAssistantMessage(c, positionFilledNotifyMessage());
+    const turn = await throughAgent(c, "", {
+      channel: c.channel === "whatsapp" ? "whatsapp" : "web",
+      eventKind: "position_filled",
+    });
+    const body = (turn.reply ?? "").trim() || positionFilledNotifyMessage();
+    let next = appendAssistantMessage(c, body);
     next = {
       ...next,
       status: "rejected",
@@ -936,7 +1020,13 @@ export async function assignCandidateJob(
 
   if (candidate.autoMode && trimmed && trimmed !== prevJob) {
     const job = await getJob(trimmed);
-    next = appendAssistantMessage(next, jobChangeNotifyMessage(job?.title));
+    const turn = await throughAgent(next, "", {
+      channel: next.channel === "whatsapp" ? "whatsapp" : "web",
+      eventKind: "job_change",
+      eventPayload: job?.title,
+    });
+    const body = (turn.reply ?? "").trim() || jobChangeNotifyMessage(job?.title);
+    next = appendAssistantMessage(next, body);
   }
 
   await save(next);
@@ -974,16 +1064,23 @@ export async function setCandidateAutoMode(
     updatedAt: new Date().toISOString(),
   };
   if (turningOn) {
-    const followUp = autoModeEnableFollowUpMessage();
-    next = appendAssistantMessage(next, followUp);
-    if (next.phone?.trim() && next.recruiterId) {
-      const sent = await sendWhatsApp(next.phone, followUp, next.recruiterId);
-      if (!sent) {
-        next = {
-          ...next,
-          waOutbox: [...(next.waOutbox ?? []), followUp],
-          updatedAt: new Date().toISOString(),
-        };
+    // Pure AI kickoff: stage + conversation + job context via inbound graph (no fixed copy).
+    const turn = await throughAgent(next, "", {
+      channel: next.channel === "whatsapp" ? "whatsapp" : "web",
+      eventKind: "kickoff",
+    });
+    const followUp = (turn.reply ?? "").trim();
+    if (followUp) {
+      next = appendAssistantMessage(next, followUp);
+      if (next.phone?.trim() && next.recruiterId) {
+        const sent = await sendWhatsApp(next.phone, followUp, next.recruiterId);
+        if (!sent) {
+          next = {
+            ...next,
+            waOutbox: [...(next.waOutbox ?? []), followUp],
+            updatedAt: new Date().toISOString(),
+          };
+        }
       }
     }
   }
@@ -1114,7 +1211,12 @@ export async function updateCandidateFicha(
   }
   const missing = missingRequiredProfileFields(next);
   if (next.autoMode && missing.length) {
-    const ask = requiredProfileAskMessage(missing);
+    const turn = await throughAgent(next, "", {
+      channel: next.channel === "whatsapp" ? "whatsapp" : "web",
+      eventKind: "required_ask",
+      eventPayload: missing.join(","),
+    });
+    const ask = (turn.reply ?? "").trim() || requiredProfileAskMessage(missing);
     const last = next.messages[next.messages.length - 1];
     const already = last?.role === "assistant" && last.body.trim() === ask.trim();
     if (ask && !already) {
@@ -1179,7 +1281,13 @@ export async function sweep(now = new Date()): Promise<number> {
 
     const autoPlan = planAutoSilence(candidate, now);
     if (autoPlan.kind === "nudge") {
-      candidate = appendAssistantMessage(candidate, silenceNudgeText(autoPlan.attempt), now);
+      const turn = await throughAgent(candidate, "", {
+        channel: candidate.channel === "whatsapp" ? "whatsapp" : "web",
+        eventKind: "silence_nudge",
+        eventPayload: String(autoPlan.attempt),
+      });
+      const nudge = (turn.reply ?? "").trim() || silenceNudgeText(autoPlan.attempt);
+      candidate = appendAssistantMessage(candidate, nudge, now);
       candidate = {
         ...candidate,
         autoRetryCount: autoPlan.attempt,

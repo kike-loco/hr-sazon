@@ -13,7 +13,6 @@ import {
   normalizeRequiredFields,
   requiredFieldsDelta,
   splitFullName,
-  withReGreetPrefix,
   type Cadence,
   type Profile,
   type ScreeningFieldId,
@@ -23,7 +22,6 @@ import { repairForScan, scanAiVoice } from "./ai-scan.ts";
 import { SAFE_REFUSE_ES, outputGuard, promptGuard } from "./guards.ts";
 import { HUMANIZE_SYSTEM, humanizeRules } from "./humanize-voice.ts";
 import {
-  createFastLlm,
   createSmartLlm,
   llmConfigured,
   smartModelId,
@@ -37,9 +35,45 @@ export type ConfirmStage =
   | "req_delta"
   | "status_ok"
   | "smalltalk"
+  | "kickoff"
+  | "event"
   | "refuse";
 
 export type ReqDeltaKind = "new_required" | "missing_no_delta" | "complete";
+
+/** Outbound/system events composed by the LLM (not fixed copy). */
+export type InboundEventKind =
+  | "turn"
+  | "kickoff"
+  | "status_change"
+  | "job_change"
+  | "silence_nudge"
+  | "required_ask"
+  | "position_filled";
+
+const SYSTEM_EVENT_RE = /^__EVENT__:([a-z_]+)(?:\|([\s\S]*))?$/i;
+
+export function parseInboundEvent(raw: string): {
+  kind: InboundEventKind;
+  payload: string;
+  userText: string;
+} {
+  const trimmed = raw.trim();
+  const match = trimmed.match(SYSTEM_EVENT_RE);
+  if (!match) return { kind: "turn", payload: "", userText: trimmed };
+  const kind = match[1].toLowerCase() as InboundEventKind;
+  const allowed: InboundEventKind[] = [
+    "turn",
+    "kickoff",
+    "status_change",
+    "job_change",
+    "silence_nudge",
+    "required_ask",
+    "position_filled",
+  ];
+  if (!allowed.includes(kind)) return { kind: "turn", payload: "", userText: trimmed };
+  return { kind, payload: (match[2] ?? "").trim(), userText: "" };
+}
 
 const InboundAnnotation = Annotation.Root({
   input: Annotation<string>,
@@ -76,6 +110,13 @@ const InboundAnnotation = Annotation.Root({
   status: Annotation<string | undefined>,
   /** Short candidate summary from the board. */
   summary: Annotation<string | undefined>,
+  /** Linked job title for role context in LLM turns. */
+  jobTitle: Annotation<string | undefined>,
+  /** Extra job notes / JD blurb for the model. */
+  jobNotes: Annotation<string | undefined>,
+  /** System event (kickoff, status change, …) vs normal user turn. */
+  eventKind: Annotation<InboundEventKind | undefined>,
+  eventPayload: Annotation<string | undefined>,
   model: Annotation<string | undefined>,
   error: Annotation<string | undefined>,
 });
@@ -295,8 +336,15 @@ export function planInboundCadence(text: string, salt: number): Cadence {
 }
 
 async function ingestNode(state: S) {
-  appendNode(state.runId, "ingest", `chars=${state.input.length}`);
-  return { input: state.input.trim(), confirmStage: "none" as ConfirmStage, humanizeRetries: 0 };
+  const parsed = parseInboundEvent(state.input);
+  appendNode(state.runId, "ingest", `chars=${state.input.length};event=${parsed.kind}`);
+  return {
+    input: parsed.userText,
+    eventKind: parsed.kind,
+    eventPayload: parsed.payload,
+    confirmStage: "none" as ConfirmStage,
+    humanizeRetries: 0,
+  };
 }
 
 async function promptGuardNode(state: S) {
@@ -332,14 +380,34 @@ async function loadJobReqsNode(state: S) {
 async function mergeContextNode(state: S) {
   const messages = state.messages ?? [];
   const reGreet = needsReGreet(messages);
-  appendNode(state.runId, "merge_context", reGreet ? "re_greet" : "ok");
+  const eventKind = state.eventKind ?? "turn";
+  appendNode(state.runId, "merge_context", `${eventKind}:${reGreet ? "re_greet" : "ok"}`);
   return {
     profile: state.profile ?? { attempts: {} },
     messages,
     requiredFields: normalizeRequiredFields(state.requiredFields),
     seenRequiredFields: state.seenRequiredFields ?? [],
     reGreet,
+    eventKind,
   };
+}
+
+function conversationPhase(state: S): string {
+  const opened = threadAlreadyOpened(state.messages);
+  const msgs = priorMessages(state.messages);
+  if (!msgs.length) return "cold_empty";
+  if (!opened) return "candidate_led_no_intro";
+  if (state.missing) return "screening_collecting";
+  return "screening_complete_or_idle";
+}
+
+function jobBrief(state: S): string {
+  const title = state.jobTitle?.trim();
+  const notes = state.jobNotes?.trim();
+  if (!title && !notes) return "(vacante no asignada o sin título)";
+  return [title ? `Título: ${title}` : null, notes ? `Notas/JD: ${notes.slice(0, 400)}` : null]
+    .filter(Boolean)
+    .join("\n");
 }
 
 async function extractPatchFastNode(state: S) {
@@ -420,10 +488,16 @@ async function reqDeltaCheckNode(state: S) {
 async function draftReqDeltaNode(state: S) {
   const field = state.reqDelta[0] ?? state.missing;
   const label = field ? fieldLabelEs(field) : "documento";
-  const draft = withReGreetPrefix(
-    `acabo de darme cuenta que la posición también pide tu ${label}, ¿me lo puedes compartir?`,
-    Boolean(state.reGreet),
-  );
+  const opened = threadAlreadyOpened(state.messages);
+  const draft = [
+    "INTENT:req_delta",
+    `Pedir el dato nuevo que ahora exige el job: ${label}.`,
+    opened
+      ? "El hilo ya está abierto — no te presentes otra vez; explica que la vacante también pide ese dato."
+      : "Si aún no hubo intro, saluda + preséntate + nombra la vacante y luego pide el dato.",
+    `Etapa pipeline: ${state.status ?? "desconocida"}.`,
+    `Fase conversación: ${conversationPhase(state)}.`,
+  ].join("\n");
   appendNode(state.runId, "draft_req_delta", field ?? "");
   return { draft, confirmStage: "req_delta" as ConfirmStage };
 }
@@ -445,32 +519,23 @@ async function draftAskNode(state: S) {
     const fallback = field === "firstName" && profile.firstName ? "apellido" : field === "lastName" ? "apellido" : label;
     label = fallback;
   }
-  const prefix = state.confirmNote ? `${state.confirmNote}. ` : "";
-  const status = isStatusAsk(state.input);
+  const opened = threadAlreadyOpened(state.messages);
+  const statusAsk = isStatusAsk(state.input);
   const salary = /\b(salario|sueldo|pagan|pago)\b/i.test(state.input);
   const greet = /^(hola|buenas|hey|qué\s+tal|que\s+tal)\b/i.test(state.input.trim());
-  let question =
-    field && profile.firstName && !profile.lastName && field === "lastName"
-      ? `${prefix}¿me pasas tu apellido?`
-      : `${prefix}¿me pasas tu ${label}?`;
-  if (status && field) {
-    question = `${prefix}el proceso sigue abierto. para avanzar, ¿me pasas tu ${label}?`;
-  } else if (salary && field) {
-    question = `${prefix}el sueldo lo vemos en entrevista. para seguir, ¿me pasas tu ${label}?`;
-  } else if (greet && field) {
-    const opened = threadAlreadyOpened(state.messages);
-    if (opened) {
-      question = prefix
-        ? `${prefix}para seguir, ¿me pasas tu ${label}?`
-        : `hola, para seguir, ¿me pasas tu ${label}?`;
-    } else {
-      question = `hola, soy Nuria de Grupo Sazón. te escribo por la vacante — ¿me pasas tu ${label}?`;
-    }
-  }
-  const draft = withReGreetPrefix(
-    question,
-    Boolean(state.reGreet) && !threadAlreadyOpened(state.messages),
-  );
+  const draft = [
+    "INTENT:ask_required_field",
+    `Pedir: ${label}.`,
+    state.confirmNote ? `Acaba de capturarse algo — puedes agradecer breve (${state.confirmNote}).` : "",
+    opened
+      ? "Hilo ya abierto: no re-presentarte."
+      : "Hilo sin intro de Nuria: saluda, preséntate, nombra la vacante, luego pide el dato.",
+    greet ? "El candidato acabó de saludar." : "",
+    statusAsk ? "Preguntó por estatus — responde que el proceso sigue y pide el dato pendiente." : "",
+    salary ? "Preguntó por sueldo — dile que se ve en entrevista y pide el dato pendiente." : "",
+    `Etapa pipeline: ${state.status ?? "desconocida"}.`,
+    `Fase conversación: ${conversationPhase(state)}.`,
+  ].filter(Boolean).join("\n");
   appendNode(state.runId, "draft_ask", field ?? "");
   return { draft, confirmStage: "ask" as ConfirmStage };
 }
@@ -487,10 +552,14 @@ async function intentRouteNode(state: S) {
 }
 
 async function draftStatusOkNode(state: S) {
-  const draft = withReGreetPrefix(
-    "vas bien, ya tengo lo esencial; te aviso cuando haya novedad",
-    Boolean(state.reGreet),
-  );
+  const draft = [
+    "INTENT:status_ok",
+    "El candidato pregunta cómo va. Confirma que el proceso sigue bien con lo que ya tienes.",
+    "No inventes etapas nuevas. Si aplica, di el siguiente paso acorde a la etapa del pipeline.",
+    `Etapa pipeline: ${state.status ?? "desconocida"}.`,
+    `Fase conversación: ${conversationPhase(state)}.`,
+    threadAlreadyOpened(state.messages) ? "No te presentes de nuevo." : "Si no hubo intro, saluda breve antes.",
+  ].join("\n");
   appendNode(state.runId, "draft_status_ok", "ok");
   return { draft, confirmStage: "status_ok" as ConfirmStage };
 }
@@ -509,47 +578,155 @@ async function draftSmalltalkNode(state: S) {
   const note = state.confirmNote?.trim();
   const name = state.profile?.firstName?.trim();
   const label = missing ? fieldLabelEs(missing) : "";
-  let draft: string;
-
-  if (missing) {
-    // Always keep the screening agenda — never flip initiative to the candidate.
-    if (longGap && !opened) {
-      draft = `hola de nuevo, soy Nuria de Grupo Sazón. para seguir, ¿me pasas tu ${label}?`;
-    } else if (greet && !opened) {
-      draft = `hola, soy Nuria de Grupo Sazón. te escribo por la vacante — ¿me pasas tu ${label}?`;
-    } else if (greet && opened) {
-      draft = note
-        ? `${note}. para seguir, ¿me pasas tu ${label}?`
-        : `hola, seguimos con la vacante — ¿me pasas tu ${label}?`;
-    } else {
-      draft = withReGreetPrefix(
-        note ? `${note}. ¿me pasas tu ${label}?` : `¿me pasas tu ${label}?`,
-        longGap && !opened,
-      );
-    }
-  } else if (greet && weLead) {
-    // CD said hi after we already contacted — acknowledge and stay on the process.
-    draft = name
-      ? `hola ${name}, seguimos con tu postulación; te escribo si hace falta algún dato`
-      : "hola, te contacto por la vacante — ¿me confirmas tu nombre completo para seguir?";
-  } else if (greet || longGap) {
-    // Cold inbound from the candidate (no prior outreach from us).
-    draft = longGap
-      ? "hola de nuevo, soy Nuria de Grupo Sazón — te escribo por la vacante. ¿me pasas tu nombre?"
-      : "hola, soy Nuria de Grupo Sazón — te escribo por la vacante. ¿me pasas tu nombre?";
-  } else {
-    const thanks = note || (name ? `gracias ${name}, ya tengo lo principal` : "recibido");
-    draft = withReGreetPrefix(
-      `${thanks}; te escribo si hace falta otro dato de la vacante`,
-      longGap && !opened,
-    );
-  }
+  const draft = [
+    "INTENT:smalltalk_or_continue",
+    missing
+      ? `Aún falta ${label} — mantén la agenda de screening y pídelo.`
+      : "No hay campo obligatorio pendiente — cierra con el siguiente paso según etapa.",
+    !opened
+      ? "Nuria aún NO abrió el hilo: saluda, preséntate (Nuria / Grupo Sazón), nombra la vacante, explica brevemente de qué va, luego el pedido."
+      : "Hilo ya abierto: no re-presentarte ni hablar como si fuera el primer contacto.",
+    greet ? "El candidato saludó en este turno." : "",
+    longGap ? "Hubo un hueco largo en el hilo." : "",
+    weLead ? "Nuria lleva la agenda (contactó primero o ya saludó)." : "El candidato inició sin outreach previo de Nuria.",
+    note ? `Nota de captura reciente: ${note}` : "",
+    name ? `Nombre conocido: ${name}` : "",
+    `Etapa pipeline: ${state.status ?? "desconocida"}.`,
+    `Fase conversación: ${conversationPhase(state)}.`,
+    "PROHIBIDO decir «dar seguimiento a tu postulación» si nunca hubo saludo/intro/vacante en el hilo.",
+  ].filter(Boolean).join("\n");
   appendNode(
     state.runId,
     "draft_smalltalk",
     `${longGap ? "re_greet" : greet ? "greet" : "other"}:${opened ? "opened" : "fresh"}`,
   );
   return { draft, confirmStage: "smalltalk" as ConfirmStage };
+}
+
+async function draftEventNode(state: S) {
+  const kind = state.eventKind ?? "kickoff";
+  const payload = state.eventPayload?.trim() || "";
+  const opened = threadAlreadyOpened(state.messages);
+  const missing = missingRequired(
+    state.profile ?? { attempts: {} },
+    state.requiredFields ?? [],
+    state.cvUrl,
+  );
+  const label = missing ? fieldLabelEs(missing) : "";
+  const lines = [
+    `INTENT:system_event:${kind}`,
+    `Etapa pipeline: ${state.status ?? "desconocida"}.`,
+    `Fase conversación: ${conversationPhase(state)}.`,
+    `Hilo abierto por Nuria: ${opened ? "sí" : "no"}.`,
+    payload ? `Payload: ${payload}` : "",
+  ];
+
+  if (kind === "kickoff") {
+    lines.push(
+      "EVENTO: Auto Mode recién activado — escribe el mensaje de apertura.",
+      "Si el hilo está vacío o sin intro: saluda, preséntate, di la vacante (título), de qué va el proceso, pregunta si sigue interesado y si puede compartir datos.",
+      "Si ya había intro previa: retoma con naturalidad desde la etapa actual, sin fingir primer contacto.",
+      "Nunca uses plantillas de «dar seguimiento» si no hubo saludo previo.",
+      missing ? `Si aplica, el próximo dato a pedir es: ${label}.` : "",
+    );
+  } else if (kind === "status_change") {
+    lines.push(
+      `EVENTO: el estatus del candidato cambió a «${payload || state.status || "?"}».`,
+      "Avisa el cambio en lenguaje humano acorde a esa etapa; sin jerga interna cruda si puedes evitarla.",
+      opened ? "No te presentes de nuevo." : "Si no hubo intro, saluda breve y contextualiza la vacante.",
+    );
+  } else if (kind === "job_change") {
+    lines.push(
+      `EVENTO: se reasignó el job. Nueva vacante: ${payload || state.jobTitle || "sin título"}.`,
+      "Avisa el cambio y, si faltan datos nuevos, indícalo sin listar todo de golpe.",
+    );
+  } else if (kind === "silence_nudge") {
+    lines.push(
+      `EVENTO: nudge por silencio (intento ${payload || "?"}).`,
+      "Reengancha con naturalidad según etapa; no suenes a spam. Si es el segundo intento, avisa que pausas el seguimiento automático.",
+    );
+  } else if (kind === "required_ask") {
+    lines.push(
+      `EVENTO: pedir campos de ficha marcados como requeridos: ${payload || "datos pendientes"}.`,
+      "Pídelos en un mensaje breve de WhatsApp.",
+    );
+  } else if (kind === "position_filled") {
+    lines.push(
+      "EVENTO: la posición quedó cubierta por otro candidato.",
+      "Agradece y cierra con respeto; no ofrezcas falsa esperanza.",
+    );
+  }
+
+  const draft = lines.filter(Boolean).join("\n");
+  appendNode(state.runId, "draft_event", kind);
+  return {
+    draft,
+    confirmStage: (kind === "kickoff" ? "kickoff" : "event") as ConfirmStage,
+    missing: missing ?? null,
+  };
+}
+
+/** Deterministic WA copy when FreLLM/API is down — still stage-aware (never cold “seguimiento”). */
+function fallbackCompose(state: S, intent: string): string {
+  const opened = threadAlreadyOpened(state.messages);
+  const title = state.jobTitle?.trim() || "la vacante";
+  const missing = state.missing ? fieldLabelEs(state.missing) : "";
+  const name = state.profile?.firstName?.trim();
+  const stage = state.confirmStage ?? "";
+  const eventKind = state.eventKind ?? "turn";
+
+  if (eventKind === "kickoff" || stage === "kickoff") {
+    if (!opened) {
+      return missing
+        ? `hola, soy Nuria de Grupo Sazón. te escribo por ${title}: estamos armando el perfil. ¿sigues interesado/a y me pasas tu ${missing}?`
+        : `hola, soy Nuria de Grupo Sazón. te escribo por ${title}: es un proceso de recruiting por WhatsApp. ¿sigues interesado/a y tienes un momento para unos datos?`;
+    }
+    return missing
+      ? `hola de nuevo — seguimos con ${title}. para avanzar, ¿me pasas tu ${missing}?`
+      : `hola de nuevo — seguimos con ${title}. te escribo si hace falta algún dato.`;
+  }
+  if (eventKind === "status_change") {
+    return `te actualizo: tu proceso va en ${state.eventPayload || state.status || "la siguiente etapa"}. te escribo si necesitamos algo más.`;
+  }
+  if (eventKind === "job_change") {
+    return `hubo un cambio: ahora te considero para ${state.eventPayload || title}. si faltan datos de esa posición, te los pido aquí.`;
+  }
+  if (eventKind === "silence_nudge") {
+    return state.eventPayload === "2"
+      ? "te escribí hace un rato y no tuve respuesta — dejo el seguimiento auto por ahora; cuando puedas me escribes"
+      : missing
+        ? `¿sigues por aquí? para ${title} me falta tu ${missing}`
+        : `¿sigues por aquí? quiero retomar ${title} contigo`;
+  }
+  if (eventKind === "required_ask") {
+    return `para seguir con ${title} me falta: ${state.eventPayload || "unos datos del perfil"}. ¿me los compartes?`;
+  }
+  if (eventKind === "position_filled") {
+    return `la posición de ${title} ya no está disponible. gracias por tu tiempo — si abre otra vacante te aviso`;
+  }
+  if (stage === "req_delta" && missing) {
+    return opened
+      ? `me acabo de enterar que ${title} también pide tu ${missing}, ¿me lo puedes compartir?`
+      : `hola, soy Nuria de Grupo Sazón. para ${title} también necesitamos tu ${missing}, ¿me lo pasas?`;
+  }
+  if (stage === "status_ok") {
+    return name
+      ? `${name}, vas bien — ya tengo lo esencial; te aviso cuando haya novedad`
+      : "vas bien, ya tengo lo esencial; te aviso cuando haya novedad";
+  }
+  if ((stage === "ask" || missing) && missing) {
+    if (!opened) {
+      return `hola, soy Nuria de Grupo Sazón. te escribo por ${title} — ¿me pasas tu ${missing}?`;
+    }
+    return state.confirmNote
+      ? `${state.confirmNote}. para seguir, ¿me pasas tu ${missing}?`
+      : `para seguir con ${title}, ¿me pasas tu ${missing}?`;
+  }
+  if (!opened) {
+    return `hola, soy Nuria de Grupo Sazón. te escribo por ${title}. ¿me confirmas tu nombre para empezar?`;
+  }
+  const cleaned = humanizeRules(intent.replace(/^INTENT:[\s\S]*$/m, "").trim());
+  return cleaned || (name ? `gracias ${name}, te escribo si hace falta otro dato` : "recibido; te escribo si hace falta otro dato");
 }
 
 async function humanizeSmartNode(state: S) {
@@ -561,9 +738,9 @@ async function humanizeSmartNode(state: S) {
   const seed = fromScanRetry
     ? repairForScan(state.draft || state.reply || "")
     : (state.draft || state.reply || "");
-  const base = humanizeRules(seed);
+  const fallback = fallbackCompose(state, seed);
   if (!llmConfigured()) {
-    return { reply: base, draft: base, model: smartModelId(), humanizeRetries, aiScore: undefined };
+    return { reply: fallback, draft: fallback, model: smartModelId(), humanizeRetries, aiScore: undefined };
   }
   try {
     const llm = createSmartLlm();
@@ -571,32 +748,37 @@ async function humanizeSmartNode(state: S) {
     const weLead = assistantOwnsAgenda(state.messages) || opened;
     const missingLabel = state.missing ? fieldLabelEs(state.missing) : "ninguno";
     const contextBlock = [
-      `Estado pipeline: ${state.status ?? "desconocido"}`,
+      "Eres el LLM de recruiting de este turno: COMPÓN el mensaje final (no copies plantillas fijas).",
+      `Evento: ${state.eventKind ?? "turn"}`,
+      state.eventPayload ? `Payload evento: ${state.eventPayload}` : "",
+      `Etapa pipeline (status): ${state.status ?? "desconocido"}`,
+      `Fase conversación: ${conversationPhase(state)}`,
+      "Vacante:",
+      jobBrief(state),
       `Resumen ficha: ${state.summary?.trim() || profileBrief(state.profile)}`,
       `Perfil: ${profileBrief(state.profile)}`,
       `Dato pendiente: ${missingLabel}`,
       `Nuria ya abrió el hilo: ${opened ? "sí" : "no"}`,
-      `Nuria lleva la agenda (contactó primero): ${weLead ? "sí" : "no"}`,
+      `Nuria lleva la agenda: ${weLead ? "sí" : "no"}`,
+      `Mensaje entrante del candidato: ${state.input?.trim() || "(sin texto de usuario / evento de sistema)"}`,
       "Hilo reciente:",
       recentThreadBrief(state.messages),
       "",
-      "Reglas de esta respuesta:",
-      "- No te presentes de nuevo si Nuria ya saludó en el hilo.",
-      "- No preguntes «¿en qué te ayudo?»; tú contactaste por la vacante y llevas la agenda.",
-      "- Si falta un dato, pídelo; si no, cierra con el siguiente paso del proceso.",
+      "Intent / instrucciones de este nodo (úsalo como guía, no como copy literal):",
+      seed,
       "",
-      `Borrador a reescribir para WhatsApp (conserva la intención):\n${base}`,
-    ].join("\n");
+      fromScanRetry ? "Reintento: baja el tono AI del intento anterior." : "",
+    ].filter(Boolean).join("\n");
     const result = await llm.invoke([
       new SystemMessage(HUMANIZE_SYSTEM),
       new HumanMessage(contextBlock),
     ]);
-    const reply = humanizeRules(contentText(result.content) || base);
+    const reply = humanizeRules(contentText(result.content) || fallback);
     return { reply, draft: reply, model: smartModelId(), humanizeRetries, aiScore: undefined };
   } catch (error) {
     return {
-      reply: base,
-      draft: base,
+      reply: fallback,
+      draft: fallback,
       error: error instanceof Error ? error.message : "humanize_failed",
       model: smartModelId(),
       humanizeRetries,
@@ -669,6 +851,12 @@ function afterPromptGuard(state: S) {
   return state.guardBlocked ? "safe_refuse" : "load_profile";
 }
 
+function afterMergeContext(state: S) {
+  const kind = state.eventKind ?? "turn";
+  if (kind !== "turn") return "draft_event";
+  return "extract_patch_fast";
+}
+
 function afterReqDelta(state: S) {
   // Refuse reask / typo confirm drafts already set — do not replace with smalltalk.
   if (state.confirmStage === "ask" && state.draft) return "draft_ask";
@@ -709,6 +897,7 @@ const graph = new StateGraph(InboundAnnotation)
   .addNode("draft_status_ok", draftStatusOkNode)
   .addNode("confirm_status_ok", confirmStatusOkNode)
   .addNode("draft_smalltalk", draftSmalltalkNode)
+  .addNode("draft_event", draftEventNode)
   .addNode("humanize_smart", humanizeSmartNode)
   .addNode("ai_scan", aiScanNode)
   .addNode("output_guard", outputGuardNode)
@@ -726,7 +915,11 @@ const graph = new StateGraph(InboundAnnotation)
   .addEdge("load_profile", "load_thread")
   .addEdge("load_thread", "load_job_reqs")
   .addEdge("load_job_reqs", "merge_context")
-  .addEdge("merge_context", "extract_patch_fast")
+  .addConditionalEdges("merge_context", afterMergeContext, {
+    draft_event: "draft_event",
+    extract_patch_fast: "extract_patch_fast",
+  })
+  .addEdge("draft_event", "humanize_smart")
   .addEdge("extract_patch_fast", "apply_patch")
   .addEdge("apply_patch", "confirm_extract")
   .addEdge("confirm_extract", "gap_fast")
@@ -775,15 +968,23 @@ export async function runInboundMessage(input: {
   pendingSensitiveConfirm?: { field: string; value: string } | null;
   status?: string;
   summary?: string;
+  jobTitle?: string;
+  jobNotes?: string;
+  eventKind?: InboundEventKind;
+  eventPayload?: string;
 }) {
+  const eventText =
+    input.eventKind && input.eventKind !== "turn"
+      ? `__EVENT__:${input.eventKind}${input.eventPayload ? `|${input.eventPayload}` : ""}`
+      : input.text;
   startRun({
     id: input.runId,
-    input: input.text,
+    input: eventText,
     channel: input.channel,
     candidateId: input.candidateId,
   });
   return inboundMessageGraph.invoke({
-    input: input.text,
+    input: eventText,
     channel: input.channel,
     candidateId: input.candidateId,
     runId: input.runId,
@@ -796,6 +997,10 @@ export async function runInboundMessage(input: {
     pendingSensitiveConfirm: input.pendingSensitiveConfirm ?? null,
     status: input.status,
     summary: input.summary,
+    jobTitle: input.jobTitle,
+    jobNotes: input.jobNotes,
+    eventKind: input.eventKind,
+    eventPayload: input.eventPayload,
     extractedFields: [],
     reqDelta: [],
     confirmStage: "none",

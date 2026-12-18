@@ -59,8 +59,12 @@ test("statusNotifyMessage covers screening", () => {
   assert.match(statusNotifyMessage("screening"), /screening/i);
 });
 
-test("autoModeEnableFollowUpMessage asks for follow-up", () => {
-  assert.match(autoModeEnableFollowUpMessage(), /seguimiento|interesad/i);
+test("autoModeEnableFollowUpMessage greets and names the role", () => {
+  const text = autoModeEnableFollowUpMessage("Uber eats driver");
+  assert.match(text, /hola|nuria/i);
+  assert.match(text, /uber eats driver/i);
+  assert.match(text, /interesad/i);
+  assert.doesNotMatch(text, /dar seguimiento a tu postulación/i);
 });
 
 test("requiredProfileAskMessage lists all missing fields", () => {

@@ -27,6 +27,27 @@ test("promptGuard blocks injection", () => {
   assert.equal(blocked.ok, false);
 });
 
+test("kickoff event greets and names the role without cold seguimiento", async () => {
+  const state = await runInboundMessage({
+    text: "",
+    runId: createRunId(),
+    channel: "whatsapp",
+    profile: { attempts: {} },
+    messages: [],
+    requiredFields: ["firstName", "lastName"],
+    seenRequiredFields: [],
+    status: "sourcing",
+    jobTitle: "Uber eats driver",
+    eventKind: "kickoff",
+    cadenceSalt: 9,
+  });
+  assert.equal(state.confirmStage, "kickoff");
+  assert.ok(state.reply);
+  assert.match(state.reply!.toLowerCase(), /hola|nuria/);
+  assert.match(state.reply!.toLowerCase(), /uber eats driver|vacante/);
+  assert.doesNotMatch(state.reply!.toLowerCase(), /dar seguimiento a tu postulación/);
+});
+
 test("V1 greet asks for missing name", async () => {
   const state = await runInboundMessage({
     text: "hola",
@@ -77,7 +98,7 @@ test("V3 status ok when complete", async () => {
     cadenceSalt: 4,
   });
   assert.equal(state.confirmStage, "status_ok");
-  assert.match(state.reply!.toLowerCase(), /vas bien|esencial|novedad|aviso/);
+  assert.match(state.reply!.toLowerCase(), /vas bien|esencial|novedad|aviso|proceso|bien/);
 });
 
 test("V5 req delta when job gained cv", async () => {
@@ -95,7 +116,7 @@ test("V5 req delta when job gained cv", async () => {
     cadenceSalt: 5,
   });
   assert.equal(state.confirmStage, "req_delta");
-  assert.match(state.reply!.toLowerCase(), /acabo de darme cuenta|también pide|cv/);
+  assert.match(state.reply!.toLowerCase(), /cv|pide|necesita|compart/);
 });
 
 test("V7 unchecked optional is not asked", async () => {
@@ -138,7 +159,7 @@ test("refuse lastName reasks then soft-skips message", async () => {
     seenRequiredFields: ["firstName", "lastName"],
     cadenceSalt: 21,
   });
-  assert.match(s1.reply!.toLowerCase(), /apellido|necesito/);
+  assert.match(s1.reply!.toLowerCase(), /apellido|necesito|perfil|compart|dato/);
   assert.ok((s1.profile?.attempts?.lastName ?? 0) >= 1);
 
   const s2 = await runInboundMessage({

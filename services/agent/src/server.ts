@@ -279,6 +279,17 @@ createServer(async (req, res) => {
         channel?: string;
         skipReply?: boolean;
         jobRequiredFields?: ScreeningFieldId[];
+        jobTitle?: string;
+        jobNotes?: string;
+        eventKind?:
+          | "turn"
+          | "kickoff"
+          | "status_change"
+          | "job_change"
+          | "silence_nudge"
+          | "required_ask"
+          | "position_filled";
+        eventPayload?: string;
       }>(req);
 
       const runId = createRunId();
@@ -309,6 +320,10 @@ createServer(async (req, res) => {
           pendingSensitiveConfirm: body.candidate.pendingSensitiveConfirm ?? null,
           status: body.candidate.status,
           summary: body.candidate.summary,
+          jobTitle: body.jobTitle,
+          jobNotes: body.jobNotes,
+          eventKind: body.eventKind,
+          eventPayload: body.eventPayload,
         });
         reply = graphState.reply?.trim() || "";
         graphError = graphState.error;
