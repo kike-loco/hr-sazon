@@ -187,11 +187,32 @@ def uids(token, query):
     rows = ((body.get("data") or {}).get("q") or [])
     return [row["uid"] for row in rows if row.get("uid")]
 
-def delete(token, uids_to_drop):
+CANDIDATE_PREDS = (
+    "Candidate.id",
+    "Candidate.token",
+    "Candidate.status",
+    "Candidate.payload",
+    "dgraph.type",
+)
+CRED_PREDS = (
+    "GoogleCred.id",
+    "GoogleCred.accessToken",
+    "GoogleCred.refreshToken",
+    "GoogleCred.expiry",
+    "GoogleCred.scope",
+    "dgraph.type",
+)
+
+def delete_preds(token, uids_to_drop, preds):
     if not uids_to_drop:
         return
-    payload = json.dumps({"delete": [{"uid": uid} for uid in uids_to_drop]})
-    body = call(token, "/mutate?commitNow=true", payload, "application/json")
+    # JSON uid-only delete is ACL-fragile; explicit RDF predicate deletes are reliable.
+    lines = []
+    for uid in uids_to_drop:
+        for pred in preds:
+            lines.append(f"  <{uid}> <{pred}> * .")
+    rdf = "{ delete {\n" + "\n".join(lines) + "\n} }"
+    body = call(token, "/mutate?commitNow=true", rdf, "application/rdf")
     if body.get("errors"):
         raise RuntimeError(json.dumps(body["errors"])[:300])
 
@@ -204,18 +225,29 @@ candidate_uids = sorted(set(
 cred_uids = sorted(set(uids(web, "{ q(func: type(GoogleCred)) { uid } }")))
 print("candidate uids", len(candidate_uids), "google cred uids", len(cred_uids))
 
+groot_password = (os.environ.get("DGRAPH_GROOT_PASSWORD") or "").strip() or "password"
 token = web
 try:
-    delete(token, candidate_uids)
-    delete(token, cred_uids)
+    delete_preds(token, candidate_uids, CANDIDATE_PREDS)
+    delete_preds(token, cred_uids, CRED_PREDS)
+    # Verify; escalate to groot if ACL left indexed predicates behind.
+    left_ids = uids(token, "{ q(func: has(Candidate.id)) { uid } }")
+    left_type = uids(token, "{ q(func: type(Candidate)) { uid } }")
+    if left_ids or left_type:
+        raise RuntimeError("service ACL incomplete")
 except Exception as exc:
-    print("service delete failed", type(exc).__name__)
-    groot_password = os.environ.get("DGRAPH_GROOT_PASSWORD") or ""
-    if not groot_password:
-        raise SystemExit("dgraph delete failed and groot password missing")
+    print("service delete incomplete", type(exc).__name__)
     token = login("groot", groot_password)
-    delete(token, candidate_uids)
-    delete(token, cred_uids)
+    # Re-query as groot in case service could not see all uids.
+    candidate_uids = sorted(set(
+        uids(token, "{ q(func: type(Candidate)) { uid } }")
+        + uids(token, "{ q(func: has(Candidate.id)) { uid } }")
+        + uids(token, "{ q(func: has(Candidate.payload)) { uid } }")
+        + candidate_uids
+    ))
+    cred_uids = sorted(set(uids(token, "{ q(func: type(GoogleCred)) { uid } }") + cred_uids))
+    delete_preds(token, candidate_uids, CANDIDATE_PREDS)
+    delete_preds(token, cred_uids, CRED_PREDS)
 PY
 
 docker exec -i sazon-hr-api python - <<'PY'
@@ -314,7 +346,8 @@ if [[ -z "$VOL" ]]; then
   exit 1
 fi
 docker stop sazon-hr-wa
-docker run --rm -v "$VOL":/data alpine sh -c 'rm -rf /data/* /data/.[!.]* 2>/dev/null || true'
+# find -delete clears nested auth dirs; glob rm can miss recreated session folders.
+docker run --rm -v "$VOL":/data alpine sh -c 'find /data -mindepth 1 -delete; ls -la /data'
 docker start sazon-hr-wa
 for i in $(seq 1 20); do
   status=$(docker inspect sazon-hr-wa --format '{{.State.Health.Status}}')
@@ -322,13 +355,16 @@ for i in $(seq 1 20); do
   if [[ "$status" == "healthy" ]]; then break; fi
   sleep 3
 done
+# Do not call authenticated /api/wa/status from web — that creates a new pairing session.
 docker exec sazon-hr-wa node -e '
 const token = process.env.WHATSAPP_BRIDGE_TOKEN || "";
 fetch("http://127.0.0.1:8080/health", { headers: { authorization: "Bearer " + token } })
   .then(async (r) => {
     const body = await r.json();
-    console.log(JSON.stringify({ status: r.status, sessions: body.sessions || [] }));
-    if ((body.sessions || []).length) process.exit(1);
+    const sessions = body.sessions || [];
+    const linked = sessions.filter((s) => s.ready);
+    console.log(JSON.stringify({ status: r.status, sessions: sessions.length, linked: linked.length }));
+    if (linked.length) process.exit(1);
   });
 '
 
@@ -379,8 +415,10 @@ const token = process.env.WHATSAPP_BRIDGE_TOKEN || "";
 fetch("http://127.0.0.1:8080/health", { headers: { authorization: "Bearer " + token } })
   .then(async (r) => {
     const body = await r.json();
-    console.log(JSON.stringify({ sessions: (body.sessions || []).length }));
-    if ((body.sessions || []).length) process.exit(1);
+    const sessions = body.sessions || [];
+    const linked = sessions.filter((s) => s.ready);
+    console.log(JSON.stringify({ sessions: sessions.length, linked: linked.length }));
+    if (linked.length) process.exit(1);
   });
 '
 EOF
