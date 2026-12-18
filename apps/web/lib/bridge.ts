@@ -60,6 +60,11 @@ export type BridgeSessionStatus = {
   payload?: string | null;
 };
 
+async function bridgeIsLive(url: string): Promise<boolean> {
+  const response = await bridgeFetch(`${url}/live`);
+  return Boolean(response?.ok);
+}
+
 export async function bridgeHealth(recruiterId: string): Promise<BridgeSessionStatus> {
   const url = base();
   if (!url || !recruiterId) return { ready: false, bridge: false, pairing: "unconfigured" };
@@ -68,6 +73,10 @@ export async function bridgeHealth(recruiterId: string): Promise<BridgeSessionSt
   if (!response?.ok) {
     const fallback = await bridgeFetch(sessionPath(recruiterId, "/status"));
     if (!fallback?.ok) {
+      // Session routes can 404/race while Baileys boots; /live proves the bridge process.
+      if (await bridgeIsLive(url)) {
+        return { ready: false, bridge: true, pairing: "connecting" };
+      }
       // Never report bridge:true just because WHATSAPP_BRIDGE_URL is set — that caused
       // the prod UI to hang on "Generating QR…" while the wa container was dead.
       return { ready: false, bridge: false, pairing: "unreachable" };
@@ -75,7 +84,12 @@ export async function bridgeHealth(recruiterId: string): Promise<BridgeSessionSt
     const body = (await fallback.json().catch(() => null)) as
       | { ready?: boolean; pairing?: string; phone?: string | null }
       | null;
-    if (!body) return { ready: false, bridge: false, pairing: "unreachable" };
+    if (!body) {
+      if (await bridgeIsLive(url)) {
+        return { ready: false, bridge: true, pairing: "connecting" };
+      }
+      return { ready: false, bridge: false, pairing: "unreachable" };
+    }
     return {
       ready: Boolean(body.ready),
       bridge: true,
