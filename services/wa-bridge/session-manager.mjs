@@ -89,6 +89,8 @@ export class SessionManager {
       starting: false,
       qr: null,
       phone: null,
+      /** True between Baileys 515 (restartRequired) and the follow-up open — do not wipe auth. */
+      awaitingPairingRestart: false,
       /** @type {Map<string, string>} LID digits → PN digits */
       lidToPn: new Map(),
       chats: new Map(),
@@ -209,6 +211,11 @@ export class SessionManager {
     }
   }
 
+  /** True when multi-file auth has a creds.json (pairing or linked). */
+  hasSavedCreds(recruiterId) {
+    return existsSync(join(this.sessionDir(recruiterId), "creds.json"));
+  }
+
   /** Wipe every recruiter auth dir (used before process exit on fatal crypto corruption). */
   clearAllAuth() {
     mkdirSync(this.authRoot, { recursive: true });
@@ -241,6 +248,7 @@ export class SessionManager {
     session.starting = false;
     session.qr = null;
     session.phone = null;
+    session.awaitingPairingRestart = false;
     session.authFailStreak = 0;
     session.failStreak = 0;
   }
@@ -260,6 +268,7 @@ export class SessionManager {
       session.starting = false;
       session.qr = null;
       session.phone = null;
+      session.awaitingPairingRestart = false;
       session.chats.clear();
     } else {
       this.ensure(recruiterId);
@@ -485,13 +494,23 @@ export class SessionManager {
         };
         if (version) socketOpts.version = version;
         session.socket = makeWASocket(socketOpts);
-        session.socket.ev.on("creds.update", saveCreds);
+        // Persist pairing keys before the post-scan 515 restart; never fire-and-forget.
+        session.socket.ev.on("creds.update", async () => {
+          try {
+            await saveCreds();
+            console.log("wa creds saved", recruiterId);
+          } catch (error) {
+            console.error("wa creds save failed", recruiterId, error?.message ?? error);
+          }
+        });
       }
 
       const socket = session.socket;
       socket.ev.on("connection.update", async (update) => {
         if (isStale()) return;
         if (update.qr) {
+          // Fresh QR means prior pairing restart (if any) did not complete.
+          session.awaitingPairingRestart = false;
           session.qr = update.qr;
           session.ready = false;
           session.starting = false;
@@ -506,6 +525,7 @@ export class SessionManager {
           session.ready = true;
           session.starting = false;
           session.qr = null;
+          session.awaitingPairingRestart = false;
           session.failStreak = 0;
           session.authFailStreak = 0;
           session.phone = socket.user?.id?.split(":")[0] ?? socket.user?.id ?? null;
@@ -519,13 +539,42 @@ export class SessionManager {
           const code = lastError?.output?.statusCode;
           console.log("wa closed", recruiterId, code ?? "unknown");
           const corruption = isAuthCorruptionError(lastError);
-          if (code === DisconnectReason.loggedOut || corruption) {
+          const restartRequired = code === DisconnectReason.restartRequired;
+          const loggedOut = code === DisconnectReason.loggedOut;
+
+          // After QR scan Baileys closes with 515; creds are on disk — reconnect immediately.
+          // A follow-up 401 on the dying stream must NOT wipe those pairing keys.
+          if (restartRequired) {
+            session.awaitingPairingRestart = true;
+            console.log("wa pairing restart required", recruiterId, {
+              hasCreds: this.hasSavedCreds(recruiterId),
+            });
+            this.scheduleRestart(recruiterId, 1_500, { resetStreak: true });
+            return;
+          }
+
+          if (session.awaitingPairingRestart && !corruption) {
+            console.warn("wa close while pairing restart — keeping auth", recruiterId, code ?? "unknown");
+            this.scheduleRestart(recruiterId, 1_500, { resetStreak: true });
+            return;
+          }
+
+          if (loggedOut || corruption) {
             session.qr = null;
+            session.awaitingPairingRestart = false;
             this.clearAuth(recruiterId);
             if (corruption) session.authFailStreak = 0;
+            this.scheduleRestart(recruiterId, 1_500, { authCorruption: corruption, resetStreak: true });
+            return;
           }
-          this.scheduleRestart(recruiterId, code === DisconnectReason.loggedOut || corruption ? 1_500 : 5_000, {
-            authCorruption: corruption,
+
+          // QR idle timeouts (408) are normal before scan — do not explode backoff.
+          const qrIdle =
+            !this.hasSavedCreds(recruiterId) &&
+            (code === DisconnectReason.connectionLost || code === DisconnectReason.timedOut || code === 408);
+          this.scheduleRestart(recruiterId, qrIdle ? 3_000 : 5_000, {
+            resetStreak: qrIdle,
+            authCorruption: false,
           });
         }
       });

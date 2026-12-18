@@ -283,6 +283,63 @@ test("auth corruption path clears session and retries with backoff", async () =>
   assert.equal(qr.qr, true);
 });
 
+test("515 pairing restart keeps creds and ignores follow-up 401", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wa-515-"));
+  after(() => rmSync(root, { recursive: true, force: true }));
+  /** @type {Array<EventEmitter & { end: Function }>} */
+  const sockets = [];
+  let attempts = 0;
+  const manager = new SessionManager({
+    authRoot: root,
+    hooks: {
+      async createSocket({ authDir, recruiterId }) {
+        attempts += 1;
+        mkdirSync(authDir, { recursive: true });
+        writeFileSync(join(authDir, "creds.json"), JSON.stringify({ me: null, attempt: attempts }));
+        const ev = new EventEmitter();
+        const socket = Object.assign(ev, {
+          ev,
+          user: null,
+          async sendMessage() {
+            return { key: { id: "ok" } };
+          },
+          async end() {},
+        });
+        sockets.push(socket);
+        setTimeout(() => {
+          if (attempts === 1) {
+            ev.emit("connection.update", { qr: `qr-${recruiterId}` });
+          } else {
+            socket.user = { id: "5215511111111:0" };
+            ev.emit("connection.update", { connection: "open" });
+          }
+        }, 0);
+        return { socket };
+      },
+    },
+  });
+
+  manager.ensure("pair-me");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(manager.status("pair-me").pairing, "needed");
+  assert.equal(existsSync(join(root, "pair-me", "creds.json")), true);
+
+  // Simulate scan: Baileys stream 515 then a spurious 401 on the dying socket.
+  const boom515 = Object.assign(new Error("restart"), { output: { statusCode: 515 } });
+  const boom401 = Object.assign(new Error("logged out"), { output: { statusCode: 401 } });
+  sockets[0].ev.emit("connection.update", { connection: "close", lastDisconnect: { error: boom515 } });
+  sockets[0].ev.emit("connection.update", { connection: "close", lastDisconnect: { error: boom401 } });
+
+  assert.equal(existsSync(join(root, "pair-me", "creds.json")), true, "401 must not wipe pairing creds");
+  assert.equal(manager.sessions.get("pair-me").awaitingPairingRestart, true);
+
+  await new Promise((r) => setTimeout(r, 2200));
+  assert.ok(attempts >= 2, "must reconnect quickly after 515");
+  assert.equal(manager.status("pair-me").ready, true);
+  assert.equal(manager.sessions.get("pair-me").awaitingPairingRestart, false);
+  assert.equal(existsSync(join(root, "pair-me", "creds.json")), true);
+});
+
 test("logout clears only one session auth dir readiness", async () => {
   const root = mkdtempSync(join(tmpdir(), "wa-out-"));
   after(() => rmSync(root, { recursive: true, force: true }));
