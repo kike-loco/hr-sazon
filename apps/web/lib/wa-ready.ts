@@ -1,15 +1,14 @@
-import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
+import {
+  ALLOW_WA_SIMULATE,
+  ensureSimulatedWaLink,
+  readSimulatedWaLink,
+} from "@/lib/wa-simulate";
 
 export const WA_SETUP_HREF = "/candidatos?setup=wa";
 export const WA_READY_EVENT = "hr-wa-ready";
 
 export function simulatedWaLink(): boolean {
-  if (!ALLOW_WA_SIMULATE) return false;
-  try {
-    return sessionStorage.getItem("hr-wa-simulated-link") === "1";
-  } catch {
-    return false;
-  }
+  return readSimulatedWaLink();
 }
 
 export function announceWaReady() {
@@ -17,8 +16,18 @@ export function announceWaReady() {
   window.dispatchEvent(new Event(WA_READY_EVENT));
 }
 
+/** Arm fake WA + notify listeners. Idempotent; prod / opt-out no-op. */
+export function armLocalWaSimulate() {
+  if (!ALLOW_WA_SIMULATE) return;
+  if (!ensureSimulatedWaLink()) return;
+  announceWaReady();
+}
+
 export async function fetchWaReady(signal?: AbortSignal): Promise<boolean> {
-  if (simulatedWaLink()) return true;
+  if (ALLOW_WA_SIMULATE && readSimulatedWaLink()) {
+    ensureSimulatedWaLink();
+    return true;
+  }
   try {
     const response = await fetch("/api/wa/status", {
       cache: "no-store",

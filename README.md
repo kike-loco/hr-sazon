@@ -1,29 +1,27 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/logo-dark.svg">
-    <img src="./assets/readme/logo.svg" width="72" height="72" alt="HR-Sazón">
-  </picture>
-</p>
+<div align="center">
 
-<h1 align="center">HR-Sazón</h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/logo-dark.svg">
+  <img src="./assets/readme/logo.svg" width="88" height="88" alt="HR-Sazón">
+</picture>
 
-<p align="center">
-  <strong>Nuria</strong> filtra candidatos de reparto para Grupo Sazón.<br>
-  <a href="https://hr-sazon.raggen.ai"><code>hr-sazon.raggen.ai</code></a>
-  · login con Google · board · chat · jobs · Graph Studio
-</p>
+# HR-Sazón
 
-<p align="center">
-  <img alt="local" src="https://img.shields.io/badge/local-WA%20fake%20%2B%20dummy-0ea5e9?style=flat-square">
-  <img alt="prod" src="https://img.shields.io/badge/prod-WA%20real-22c55e?style=flat-square">
-  <img alt="stack" src="https://img.shields.io/badge/stack-Next%20%7C%20Dgraph%20%7C%20LangGraph-8b5cf6?style=flat-square">
-</p>
+**Nuria** filtra candidatos de reparto para Grupo Sazón.
+
+[![Live](https://img.shields.io/badge/🌐_live-hr--sazon.raggen.ai-f97316?style=for-the-badge)](https://hr-sazon.raggen.ai)
+[![Local](https://img.shields.io/badge/💻_local-WA_fake_ON-0ea5e9?style=for-the-badge)](#-local-vs-prod)
+[![Prod](https://img.shields.io/badge/🔒_prod-WA_real-22c55e?style=for-the-badge)](#-local-vs-prod)
+
+`/` → `/login` · Google · board · chat · jobs · Graph
 
 <img src="./assets/readme/login-prod.png" alt="Login" width="100%">
 
+</div>
+
 ---
 
-## Arranque local
+## ⚡ Arranque en 4 líneas
 
 ```bash
 cp .env.example .env
@@ -32,40 +30,74 @@ docker compose up --build
 node scripts/seed-local.mjs
 ```
 
-Abre [http://127.0.0.1:3010/login](http://127.0.0.1:3010/login) → Google en el emulador Auth (`9099`).
+→ [http://127.0.0.1:3010/login](http://127.0.0.1:3010/login) · Auth emulator `9099` · Storage `9199`
 
-| Puerto | Qué |
-| --- | --- |
-| `3010` | App |
-| `9099` / `9199` | Firebase Auth / Storage |
-| `8088` | Bridge WA (solo si usas sesión real) |
+| | Puerto | Rol |
+| :---: | :---: | --- |
+| 🖥️ | **3010** | App Next |
+| 🔥 | **9099 / 9199** | Firebase Auth / Storage |
+| 📱 | **8088** | Bridge WA (solo sesión real) |
 
 ---
+
+## ⚠️ Local vs prod
 
 > [!WARNING]
-> **Local ≠ producción.** En local `NEXT_PUBLIC_ALLOW_WA_SIMULATE=1` por defecto:
+> **En local no hay que pulsar nada para “vincular” WhatsApp.**
 >
-> - **WA Web falso** — el vínculo se marca solo; no hace falta escanear QR.
-> - **Panel Dummy** (FAB abajo a la derecha) — candidato, inbound y auto respuestas.
-> - **Toggle Auto** en el chat — el agente responde por el mismo workflow de prod.
+> `NEXT_PUBLIC_ALLOW_WA_SIMULATE=1` viene **activado por defecto**:
 >
-> En **prod** Compose/Vercel fuerza `NEXT_PUBLIC_ALLOW_WA_SIMULATE=0`: sin dummy, sin simulación, WhatsApp real. No copies el `.env` local a Oracle.
+> | | Local | Prod |
+> | --- | :---: | :---: |
+> | WA Web | Fake, ya linked | Real (Baileys) |
+> | Botón “Simular vínculo” | No existe / no hace falta | N/A |
+> | FAB **Dummy** | Visible | Oculto |
+> | Toggle **Auto** en chat | Visible | Visible (WA real) |
+> | Env | `…_SIMULATE=1` | `…_SIMULATE=0` |
+>
+> Prod (Compose overlay / Vercel) fuerza `0`. **No copies** el `.env` local a Oracle.
 
 ---
 
-## Comandos rápidos
+## 🧰 Comandos
 
-| | |
-| --- | --- |
-| `docker compose up --build` | Stack local |
-| `npm run dev` | Next en host (con `firebase` arriba) |
-| `npm test` | Tests |
-| `node scripts/seed-local.mjs` | Jobs / prefills / demos |
+<table>
+<tr>
+<td>
 
-Prod (Oracle + Caddy):
+**Día a día**
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+docker compose up --build
+npm run dev          # + firebase arriba
+npm test
+node scripts/seed-local.mjs
 ```
 
-Más detalle: [deploy](docs/deploy.md) · [env](docs/vercel-env.md) · [ACL](docs/acl.md) · [proceso](docs/proceso.md)
+</td>
+<td>
+
+**Producción**
+
+```bash
+docker compose \
+  -f docker-compose.yml \
+  -f docker-compose.prod.yml \
+  up --build -d
+```
+
+</td>
+</tr>
+</table>
+
+---
+
+## 📚 Docs
+
+[deploy](docs/deploy.md) · [env](docs/vercel-env.md) · [ACL](docs/acl.md) · [proceso](docs/proceso.md) · [inbound graph](docs/inbound-graph.md)
+
+<div align="center">
+
+`packages/screening` · Next · Dgraph · LangGraph · Baileys
+
+</div>

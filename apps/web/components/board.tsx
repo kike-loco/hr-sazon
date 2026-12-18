@@ -678,7 +678,9 @@ export function Board() {
   const [createPhase, setCreatePhase] = useState<"idle" | "loading" | "error">("idle");
   const [discardOpen, setDiscardOpen] = useState(false);
   const [loadingNote, setLoadingNote] = useState("");
-  const [waReady, setWaReady] = useState<boolean | null>(null);
+  const [waReady, setWaReady] = useState<boolean | null>(
+    process.env.NEXT_PUBLIC_ALLOW_WA_SIMULATE === "1" ? true : null,
+  );
   const [jobs, setJobs] = useState<Job[]>([]);
   const subscribedJobs = useAtomValue(jobsListAtom);
   const activeJob = useAtomValue(activeJobAtom);

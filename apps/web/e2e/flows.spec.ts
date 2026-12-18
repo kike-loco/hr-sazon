@@ -201,7 +201,10 @@ test("without WhatsApp, other routes stay navigable and the setup tour sends the
       body: JSON.stringify({ ready: false, bridge: false }),
     }),
   );
-  await page.addInitScript(() => sessionStorage.removeItem("hr-wa-simulated-link"));
+  await page.addInitScript(() => {
+    sessionStorage.setItem("hr-wa-simulated-opt-out", "1");
+    sessionStorage.removeItem("hr-wa-simulated-link");
+  });
   await page.goto("/candidatos");
   await expect(page.locator("#wa-qr")).toBeVisible();
   await expect(page.locator(".desk")).toHaveAttribute("data-wa-board-locked", "true");
@@ -242,7 +245,10 @@ test("login is only the mark and Google, and the QR tour cannot be skipped", asy
       body: JSON.stringify({ ready: false, bridge: false }),
     }),
   );
-  await page.addInitScript(() => sessionStorage.removeItem("hr-wa-simulated-link"));
+  await page.addInitScript(() => {
+    sessionStorage.setItem("hr-wa-simulated-opt-out", "1");
+    sessionStorage.removeItem("hr-wa-simulated-link");
+  });
   await page.goto("/candidatos");
   await expect(page.locator(".driver-popover-hr")).toBeVisible();
   await expect(page.locator("#wa-qr")).toBeVisible();

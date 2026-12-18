@@ -1,28 +1,19 @@
 "use client";
 
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
-import { announceWaReady } from "@/lib/wa-ready";
+import { armLocalWaSimulate } from "@/lib/wa-ready";
 
 const WA_SIM_ON = ALLOW_WA_SIMULATE;
 
 /**
- * Local default: mark WhatsApp as linked without a real WA Web session.
- * Tree-shaken away when NEXT_PUBLIC_ALLOW_WA_SIMULATE != 1 (prod).
+ * Zero-click local default: fake WA Web is linked before paint.
+ * Tree-shaken when NEXT_PUBLIC_ALLOW_WA_SIMULATE != 1.
  */
 export function LocalWaBootstrap() {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!WA_SIM_ON) return;
-    try {
-      if (sessionStorage.getItem("hr-wa-simulated-link") === "1") {
-        announceWaReady();
-        return;
-      }
-      sessionStorage.setItem("hr-wa-simulated-link", "1");
-      announceWaReady();
-    } catch {
-      /* ignore */
-    }
+    armLocalWaSimulate();
   }, []);
 
   return null;

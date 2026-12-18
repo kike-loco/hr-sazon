@@ -6,6 +6,14 @@ const PNG_QRISH = Buffer.from(
   "base64",
 );
 
+/** Opt out of zero-click local WA arm so QR surfaces can be asserted. */
+async function optOutSimulatedWa(page: import("@playwright/test").Page) {
+  await page.addInitScript(() => {
+    sessionStorage.setItem("hr-wa-simulated-opt-out", "1");
+    sessionStorage.removeItem("hr-wa-simulated-link");
+  });
+}
+
 async function login(request: import("@playwright/test").APIRequestContext) {
   const response = await request.post("/api/session", { data: { e2e: true } });
   expect(response.ok()).toBeTruthy();
@@ -32,7 +40,7 @@ test("whatsapp qr image loads with non-zero pixels", async ({ page }) => {
   );
 
   await page.request.post("/api/session", { data: { e2e: true } });
-  await page.addInitScript(() => sessionStorage.removeItem("hr-wa-simulated-link"));
+  await optOutSimulatedWa(page);
   await page.goto("/candidatos");
 
   await expect(page.locator("#wa-qr")).toBeVisible();
@@ -42,7 +50,7 @@ test("whatsapp qr image loads with non-zero pixels", async ({ page }) => {
   await expect(loaded).toBeVisible({ timeout: 15_000 });
 });
 
-test("waiting qr shows when bridge has no PNG yet and simulate unlocks inbox", async ({ page }) => {
+test("waiting qr shows when bridge has no PNG yet; clearing opt-out unlocks inbox", async ({ page }) => {
   await page.route("**/api/wa/status", (route) =>
     route.fulfill({
       contentType: "application/json",
@@ -52,13 +60,21 @@ test("waiting qr shows when bridge has no PNG yet and simulate unlocks inbox", a
   await page.route("**/api/wa/qr", (route) => route.fulfill({ status: 404, body: "" }));
 
   await page.request.post("/api/session", { data: { e2e: true } });
-  await page.addInitScript(() => sessionStorage.removeItem("hr-wa-simulated-link"));
+  await optOutSimulatedWa(page);
   await page.goto("/candidatos");
 
   await expect(page.locator("#wa-qr")).toBeVisible();
   await expect(page.locator('#wa-qr [data-qr-surface="waiting"]')).toBeVisible();
   await expect(page.locator(".driver-popover-hr")).toBeVisible({ timeout: 15_000 });
-  await page.locator('[data-action="simulate-wa-link"]').click();
+
+  // Local default path: clear opt-out and arm simulated link (no simulate button).
+  await page.evaluate(() => {
+    sessionStorage.removeItem("hr-wa-simulated-opt-out");
+    sessionStorage.setItem("hr-wa-simulated-link", "1");
+    window.dispatchEvent(new Event("hr-wa-ready"));
+  });
+  await page.reload();
+
   await expect(page.locator("#wa-qr")).toHaveCount(0);
   await expect(page.locator('[data-panel="recruiter-chat"]')).toBeVisible();
   await expect(page.locator(".chat-empty")).toBeVisible();
@@ -75,7 +91,7 @@ test("unreachable bridge shows error surface and retry, not infinite generating"
   await page.route("**/api/wa/qr", (route) => route.fulfill({ status: 404, body: "" }));
 
   await page.request.post("/api/session", { data: { e2e: true } });
-  await page.addInitScript(() => sessionStorage.removeItem("hr-wa-simulated-link"));
+  await optOutSimulatedWa(page);
   await page.goto("/candidatos");
 
   await expect(page.locator("#wa-qr")).toBeVisible();

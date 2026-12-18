@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { sileo } from "sileo";
-import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
-import { announceWaReady } from "@/lib/wa-ready";
+import { ALLOW_WA_SIMULATE, WA_SIMULATED_LINK_KEY } from "@/lib/wa-simulate";
+import { announceWaReady, armLocalWaSimulate } from "@/lib/wa-ready";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,17 +27,14 @@ export function LocalDummyModal() {
   const t = useTranslations("dummy");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"link" | "seed" | "inbound" | "auto" | null>(null);
-  const [linked, setLinked] = useState(false);
+  const [linked, setLinked] = useState(WA_SIM_ON);
   const [candidateId, setCandidateId] = useState<string | null>(null);
   const [autoOn, setAutoOn] = useState(false);
 
   useEffect(() => {
     if (!WA_SIM_ON) return;
-    try {
-      setLinked(sessionStorage.getItem("hr-wa-simulated-link") === "1");
-    } catch {
-      /* ignore */
-    }
+    armLocalWaSimulate();
+    setLinked(true);
   }, [open]);
 
   if (!WA_SIM_ON) return null;
@@ -45,7 +42,7 @@ export function LocalDummyModal() {
   async function linkWa() {
     setBusy("link");
     try {
-      sessionStorage.setItem("hr-wa-simulated-link", "1");
+      sessionStorage.setItem(WA_SIMULATED_LINK_KEY, "1");
       setLinked(true);
       announceWaReady();
       sileo.success({ title: t("linked") });

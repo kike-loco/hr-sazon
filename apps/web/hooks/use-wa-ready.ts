@@ -1,14 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { fetchWaReady, WA_READY_EVENT } from "@/lib/wa-ready";
+import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
+import { armLocalWaSimulate, fetchWaReady, WA_READY_EVENT } from "@/lib/wa-ready";
 
-/** Recruiter WhatsApp readiness: live bridge, or local simulated link. */
+/** Recruiter WhatsApp readiness: live bridge, or local simulated link (on by default). */
 export function useWaReady(): boolean | null {
-  const [ready, setReady] = useState<boolean | null>(null);
+  const [ready, setReady] = useState<boolean | null>(ALLOW_WA_SIMULATE ? true : null);
 
   useEffect(() => {
     let stop = false;
+
+    if (ALLOW_WA_SIMULATE) {
+      armLocalWaSimulate();
+      setReady(true);
+    }
 
     async function tick() {
       const controller = new AbortController();

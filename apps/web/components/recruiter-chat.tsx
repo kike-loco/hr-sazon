@@ -43,7 +43,7 @@ import { enterPanel, leavePanel } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { trackEvent } from "@/lib/logrocket-client";
 import { startWaLinkTour } from "@/lib/wa-link-tour";
-import { ALLOW_WA_SIMULATE } from "@/lib/wa-simulate";
+import { ALLOW_WA_SIMULATE, ensureSimulatedWaLink } from "@/lib/wa-simulate";
 import { announceWaReady } from "@/lib/wa-ready";
 import { sileo } from "sileo";
 
@@ -121,7 +121,8 @@ export function RecruiterChat({
     payload: null,
   });
   const [waPhase, setWaPhase] = useState<"loading" | "ready">("loading");
-  const [simulated, setSimulated] = useState(false);
+  /** Local simulate: linked by default — no “Simular vínculo” click. */
+  const [simulated, setSimulated] = useState(WA_SIM_ON);
   const [qrKind, setQrKind] = useState<"real" | "waiting" | "dummy">("dummy");
   const [statusTick, setStatusTick] = useState(0);
   const [present, setPresent] = useState(open);
@@ -188,11 +189,9 @@ export function RecruiterChat({
 
   useEffect(() => {
     if (!WA_SIM_ON) return;
-    try {
-      setSimulated(sessionStorage.getItem("hr-wa-simulated-link") === "1");
-    } catch {
-      /* ignore */
-    }
+    ensureSimulatedWaLink();
+    setSimulated(true);
+    announceWaReady();
   }, []);
 
   useEffect(() => {
@@ -600,29 +599,7 @@ export function RecruiterChat({
                 >
                   {t("openWhatsApp")}
                 </Button>
-                {WA_SIM_ON ? (
-                  <button
-                    type="button"
-                    className="primary qr-simulate"
-                    data-action="simulate-wa-link"
-                    onClick={() => {
-                      try {
-                        sessionStorage.setItem("hr-wa-simulated-link", "1");
-                      } catch {
-                        /* ignore */
-                      }
-                      tourRef.current?.destroy();
-                      tourRef.current = null;
-                      setSimulated(true);
-                      announceWaReady();
-                      onWaLinked?.();
-                    }}
-                  >
-                    {appLocale === "es"
-                      ? "Simular vínculo completado"
-                      : "Simulate completed link"}
-                  </button>
-                ) : null}
+                {/* Local: WA is linked automatically (no simulate button). */}
               </div>
             ) : null}
 
