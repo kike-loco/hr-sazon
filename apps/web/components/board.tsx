@@ -7,6 +7,7 @@ import {
   useState,
   type DragEvent,
   type FormEvent,
+  type MutableRefObject,
   type SyntheticEvent,
 } from "react";
 import { useTranslations } from "next-intl";
@@ -186,6 +187,7 @@ function FichaBody({
   onSaveJobFields,
   onSaveProfile,
   onUploadCv,
+  saveProfileRef,
 }: {
   detail: Candidate;
   unnamed: string;
@@ -241,6 +243,8 @@ function FichaBody({
     salaryCurrency: SalaryCurrency;
   }) => void;
   onUploadCv: (file: File) => void;
+  /** Footer Save lives outside the form (dialog portal); call this instead of form= submit. */
+  saveProfileRef: MutableRefObject<(() => void) | null>;
 }) {
   const cvUrl = resolveCvUrl(detail);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -337,8 +341,7 @@ function FichaBody({
     }
   }
 
-  function onSubmitProfile(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function submitProfile() {
     onSaveProfile({
       firstName,
       lastName,
@@ -349,6 +352,18 @@ function FichaBody({
       salaryCurrency: currency,
     });
   }
+
+  function onSubmitProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    submitProfile();
+  }
+
+  useEffect(() => {
+    saveProfileRef.current = submitProfile;
+    return () => {
+      saveProfileRef.current = null;
+    };
+  });
 
   const displayName = [firstName, lastName].filter(Boolean).join(" ") || labelOf(detail, unnamed);
 
@@ -696,6 +711,7 @@ export function Board() {
   const dragUntil = useRef(0);
   const boardScrollRef = useRef<HTMLDivElement | null>(null);
   const fichaScrollRef = useRef<HTMLDivElement | null>(null);
+  const fichaSaveProfileRef = useRef<(() => void) | null>(null);
   const boardFades = useScrollFades(boardScrollRef, phase === "ready");
   const fichaFades = useScrollFades(fichaScrollRef, Boolean(fichaId) && detailPhase === "ready");
   const markWaLinked = useCallback(() => {
@@ -1013,7 +1029,17 @@ export function Board() {
         }),
       });
       if (!response.ok) {
-        sileo.error({ title: t("ficha.profileSaveError") });
+        let detailMsg = "";
+        try {
+          const payload = (await response.json()) as { error?: string };
+          if (payload.error) detailMsg = String(payload.error);
+        } catch {
+          /* ignore */
+        }
+        sileo.error({
+          title: t("ficha.profileSaveError"),
+          ...(detailMsg ? { description: detailMsg } : {}),
+        });
         return;
       }
       const body = (await response.json()) as { candidate: Candidate };
@@ -1024,8 +1050,11 @@ export function Board() {
       sileo.success({ title: t("ficha.profileSaved") });
       closeFicha();
       if (body.candidate.autoMode) void load();
-    } catch {
-      sileo.error({ title: t("ficha.profileSaveError") });
+    } catch (error) {
+      sileo.error({
+        title: t("ficha.profileSaveError"),
+        description: error instanceof Error ? error.message : undefined,
+      });
     } finally {
       setProfileBusy(false);
     }
@@ -1422,6 +1451,7 @@ export function Board() {
                     onSaveJobFields={(fields) => saveJobFields(detail.id, fields)}
                     onSaveProfile={(fields) => void saveFichaProfile(detail.id, fields)}
                     onUploadCv={(file) => void uploadFichaCv(detail.id, file)}
+                    saveProfileRef={fichaSaveProfileRef}
                   />
                 ) : null}
               </div>
@@ -1443,11 +1473,11 @@ export function Board() {
                 {t("common.close")}
               </Button>
               <Button
-                type="submit"
-                form="ficha-profile-form"
+                type="button"
                 data-action="save-ficha-profile"
                 disabled={profileBusy || detailPhase !== "ready" || !detail}
                 autoFocus={detailPhase === "ready"}
+                onClick={() => fichaSaveProfileRef.current?.()}
               >
                 {t("ficha.saveProfile")}
               </Button>

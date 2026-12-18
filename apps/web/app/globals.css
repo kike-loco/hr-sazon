@@ -4,6 +4,11 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Above dialogs (z-50) so save/error toasts remain visible while a modal is open. */
+[data-sileo-viewport] {
+  z-index: 200 !important;
+}
+
 /* raggen.ai design system transplant — green primary, Outfit, lava login */
 
 @keyframes lava-rise {
